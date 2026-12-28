@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Presensi Peserta - BLK</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = { theme: { extend: { fontFamily: { sans: ['Inter', 'sans-serif'] }, colors: { blk: { navy: '#0F2A4A', light: '#1B4374' } } } } }
+    </script>
+    <style>
+        @keyframes scanLaser { 0%{top:8%;opacity:.4} 50%{top:88%;opacity:1} 100%{top:8%;opacity:.4} }
+        .animate-scan-laser { animation: scanLaser 2.2s ease-in-out infinite; }
+        #qr-reader video { border-radius: 1rem; object-fit: cover; width: 100% !important; height: 100% !important; }
+        #qr-reader { border: none !important; }
+    </style>
+</head>
+<body class="bg-slate-200 text-slate-800 antialiased min-h-screen flex justify-center sm:py-6">
+
+<div class="w-full max-w-md bg-slate-50 min-h-screen sm:min-h-[820px] sm:rounded-[2.25rem] shadow-2xl border border-slate-300/70 flex flex-col relative overflow-hidden">
+
+    <!-- LOGIN SCREEN -->
+    <div id="login-screen" class="flex-1 flex flex-col justify-center p-6 bg-gradient-to-b from-blk-navy to-blk-light text-white">
+        <div class="text-center mb-8">
+            <div class="w-16 h-16 rounded-2xl bg-white/15 border border-white/20 flex items-center justify-center mx-auto mb-4 shadow-lg"><i data-lucide="shield-check" class="w-9 h-9 text-emerald-400"></i></div>
+            <h1 class="text-2xl font-extrabold">Presensi BLK</h1>
+            <p class="text-xs text-slate-300 mt-1">Masuk menggunakan akun peserta Anda</p>
+        </div>
+        <form id="form-login" class="bg-white text-slate-800 rounded-3xl p-6 shadow-2xl space-y-4">
+            <div><label class="block text-xs font-semibold mb-1.5">Username</label><input type="text" id="login-username" required placeholder="Masukkan username" class="w-full px-4 py-3 rounded-xl border text-sm bg-slate-50"></div>
+            <div><label class="block text-xs font-semibold mb-1.5">Password</label><input type="password" id="login-password" required placeholder="Masukkan password" class="w-full px-4 py-3 rounded-xl border text-sm bg-slate-50"></div>
+            <div id="login-error" class="hidden rounded-xl bg-rose-50 border border-rose-200 text-rose-700 px-3.5 py-2.5 text-xs font-medium"></div>
+            <button type="submit" id="btn-login-submit" class="w-full py-3.5 rounded-xl bg-blk-navy text-white font-bold text-sm shadow-md">Masuk Aplikasi</button>
+        </form>
+    </div>
+
+    <!-- APP SCREEN -->
+    <div id="app-screen" class="hidden flex-1 flex flex-col overflow-hidden">
+        <header class="bg-blk-navy text-white px-5 pt-5 pb-4 rounded-b-3xl shadow-md shrink-0">
+            <div class="flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                    <h1 class="text-base font-bold truncate">Presensi BLK</h1>
+                    <p id="blk-name" class="text-[11px] text-slate-300 truncate">-</p>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <button id="btn-refresh-data" class="p-2 rounded-xl bg-white/10 hover:bg-white/20"><i data-lucide="refresh-cw" class="w-4 h-4"></i></button>
+                    <button id="btn-logout" class="p-2 rounded-xl bg-rose-500/20 text-rose-200"><i data-lucide="log-out" class="w-4 h-4"></i></button>
+                </div>
+            </div>
+            <div class="mt-3 pt-3 border-t border-white/10 flex items-center justify-between text-xs">
+                <div class="min-w-0"><p id="active-user-name" class="font-bold truncate">-</p><p id="active-class-label" class="text-[10px] text-emerald-300 truncate">-</p></div>
+                <span id="class-status-badge" class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-200 shrink-0">Aktif</span>
+            </div>
+        </header>
+
+        <main class="flex-1 overflow-y-auto px-4 pt-4 pb-24 space-y-4">
+            <div id="inactive-banner" class="hidden bg-rose-50 border border-rose-200 text-rose-700 rounded-2xl p-3.5 text-xs font-medium">
+                Kelas Anda saat ini berstatus <strong>Non-Aktif</strong>. Presensi ditutup sementara oleh Admin.
+            </div>
+
+            <!-- TAB SCAN -->
+            <section id="tab-scan" class="space-y-4">
+                <div class="bg-white rounded-3xl p-4 shadow-sm border space-y-4">
+                    <div class="relative w-full aspect-square max-w-[270px] mx-auto rounded-2xl overflow-hidden bg-slate-900 flex items-center justify-center border-2 border-slate-800">
+                        <div id="qr-reader" class="w-full h-full hidden"></div>
+                        <div id="cam-placeholder" class="absolute inset-0 flex flex-col items-center justify-center p-6 text-center">
+                            <i data-lucide="qr-code" class="w-20 h-20 text-white/15 mb-3"></i>
+                            <p class="text-[11px] text-slate-400">Scan QR Code unik milik kelas Anda</p>
+                        </div>
+                        <div id="scan-overlay" class="pointer-events-none absolute inset-6">
+                            <span class="absolute top-0 left-0 w-7 h-7 border-t-4 border-l-4 border-emerald-400 rounded-tl-lg"></span>
+                            <span class="absolute top-0 right-0 w-7 h-7 border-t-4 border-r-4 border-emerald-400 rounded-tr-lg"></span>
+                            <span class="absolute bottom-0 left-0 w-7 h-7 border-b-4 border-l-4 border-emerald-400 rounded-bl-lg"></span>
+                            <span class="absolute bottom-0 right-0 w-7 h-7 border-b-4 border-r-4 border-emerald-400 rounded-br-lg"></span>
+                            <div class="animate-scan-laser absolute left-1 right-1 h-0.5 bg-emerald-400"></div>
+                        </div>
+                    </div>
+                    <button id="btn-camera" type="button" class="w-full py-3.5 rounded-xl bg-blk-navy text-white font-semibold text-sm flex items-center justify-center gap-2">
+                        <i data-lucide="camera" class="w-4 h-4"></i><span id="btn-camera-text">Aktifkan Kamera Scan QR</span>
+                    </button>
+                </div>
+            </section>
+
+            <!-- TAB IZIN -->
+            <section id="tab-izin" class="hidden">
+                <form id="form-izin" class="bg-white rounded-3xl p-5 shadow-sm border space-y-4">
+                    <h2 class="text-base font-bold">Pengajuan Izin</h2>
+                    <div class="grid gap-2">
+                        <label class="flex items-center gap-3 p-3 rounded-2xl border-2 cursor-pointer has-[:checked]:border-rose-500 has-[:checked]:bg-rose-50/70"><input type="radio" name="jenis_izin" value="Sakit" class="sr-only" checked><span class="text-sm font-bold">Sakit</span></label>
+                        <label class="flex items-center gap-3 p-3 rounded-2xl border-2 cursor-pointer has-[:checked]:border-amber-500 has-[:checked]:bg-amber-50/70"><input type="radio" name="jenis_izin" value="Ada Keperluan" class="sr-only"><span class="text-sm font-bold">Ada Keperluan</span></label>
+                        <label class="flex items-center gap-3 p-3 rounded-2xl border-2 cursor-pointer has-[:checked]:border-slate-600 has-[:checked]:bg-slate-100"><input type="radio" name="jenis_izin" value="Tanpa Keterangan" class="sr-only"><span class="text-sm font-bold">Tanpa Keterangan</span></label>
+                    </div>
+                    <input type="date" id="izin-tanggal" required class="w-full px-3.5 py-2.5 rounded-xl border text-sm bg-slate-50">
+                    <textarea id="izin-catatan" rows="2" placeholder="Alasan singkat..." class="w-full px-3.5 py-2.5 rounded-xl border text-sm bg-slate-50 resize-none"></textarea>
+                    <button type="submit" id="btn-submit-izin" class="w-full py-3.5 rounded-xl bg-blk-navy text-white font-semibold text-sm">Kirim Pengajuan Izin</button>
+                </form>
+            </section>
+
+            <!-- TAB RIWAYAT -->
+            <section id="tab-riwayat" class="hidden space-y-3">
+                <div id="history-list" class="space-y-2.5"></div>
+            </section>
+        </main>
+
+        <nav class="absolute bottom-0 left-0 right-0 bg-white border-t px-3 py-2 flex justify-around z-20 sm:rounded-b-[2.25rem]">
+            <button data-tab="scan" class="nav-tab flex flex-col items-center gap-1 px-4 py-1.5 rounded-xl text-blk-navy bg-blue-50/70"><i data-lucide="scan-line" class="w-5 h-5"></i><span class="text-[11px] font-bold">Scan QR</span></button>
+            <button data-tab="izin" class="nav-tab flex flex-col items-center gap-1 px-4 py-1.5 rounded-xl text-slate-400"><i data-lucide="file-text" class="w-5 h-5"></i><span class="text-[11px] font-semibold">Izin</span></button>
+            <button data-tab="riwayat" class="nav-tab flex flex-col items-center gap-1 px-4 py-1.5 rounded-xl text-slate-400"><i data-lucide="history" class="w-5 h-5"></i><span class="text-[11px] font-semibold">Riwayat</span></button>
+        </nav>
+    </div>
+</div>
+
+<div id="modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-xs rounded-3xl p-6 text-center shadow-2xl">
+        <h3 id="modal-title" class="text-lg font-bold"></h3>
+        <p id="modal-desc" class="text-xs text-slate-500 mt-1 mb-4"></p>
+        <button onclick="document.getElementById('modal').classList.add('hidden')" class="w-full py-2.5 rounded-xl bg-blk-navy text-white text-sm font-semibold">Tutup</button>
+    </div>
+</div>
+
+<script>
+    const API_URL = https://script.google.com/macros/s/AKfycbxMzo5iWFK-Lzh6TSRI2yJQ_XWGQGDGHTw7bd2swoLKbjGR0T5Ntzu8U9Oob-cSltultA/exec;
+    let currentUser = JSON.parse(localStorage.getItem('blk_session_user') || 'null');
+    let currentClass = JSON.parse(localStorage.getItem('blk_session_class') || 'null');
+    let appLogs = [];
+    let todayIso = new Date().toISOString().split('T')[0];
+    let qrScanner = null, isCamOn = false;
+
+    lucide.createIcons();
+    document.getElementById('izin-tanggal').value = todayIso;
+
+    function showModal(title, desc) {
+        document.getElementById('modal-title').textContent = title;
+        document.getElementById('modal-desc').textContent = desc;
+        document.getElementById('modal').classList.remove('hidden');
+    }
+
+    function applyUserUI() {
+        document.getElementById('login-screen').classList.add('hidden');
+        document.getElementById('app-screen').classList.remove('hidden');
+        document.getElementById('active-user-name').textContent = currentUser.name;
+        document.getElementById('active-class-label').textContent = currentClass ? currentClass.name : '-';
+        const isAktif = !currentClass || currentClass.status === 'Aktif';
+        document.getElementById('class-status-badge').textContent = isAktif ? 'Aktif' : 'Non-Aktif';
+        document.getElementById('class-status-badge').className = isAktif ? 'px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-200' : 'px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/30 text-rose-100';
+        document.getElementById('inactive-banner').classList.toggle('hidden', isAktif);
+        document.getElementById('btn-camera').disabled = !isAktif;
+        document.getElementById('btn-submit-izin').disabled = !isAktif;
+    }
+
+    document.getElementById('form-login').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const err = document.getElementById('login-error'); err.classList.add('hidden');
+        const res = await fetch(API_URL, {
+            method: 'POST',
+            body: JSON.stringify({ action: 'login', username: document.getElementById('login-username').value.trim(), password: document.getElementById('login-password').value.trim() })
+        });
+        const data = await res.json();
+        if (data.status === 'ok') {
+            currentUser = data.user; currentClass = data.userClass; appLogs = data.logs || []; todayIso = data.today || todayIso;
+            localStorage.setItem('blk_session_user', JSON.stringify(currentUser));
+            localStorage.setItem('blk_session_class', JSON.stringify(currentClass));
+            document.getElementById('blk-name').textContent = (data.settings && data.settings.blkName) || 'BLK';
+            document.getElementById('izin-tanggal').value = todayIso;
+            applyUserUI(); renderHistory();
+        } else {
+            err.textContent = data.message || 'Login gagal.'; err.classList.remove('hidden');
+        }
+    });
+
+    document.getElementById('btn-logout').addEventListener('click', () => {
+        localStorage.removeItem('blk_session_user'); localStorage.removeItem('blk_session_class');
+        currentUser = null; currentClass = null;
+        document.getElementById('app-screen').classList.add('hidden');
+        document.getElementById('login-screen').classList.remove('hidden');
+    });
+
+    async function refreshData() {
+        if (!currentUser) return;
+        const res = await fetch(`${API_URL}?action=getAll`);
+        const data = await res.json();
+        if (data.status === 'ok') {
+            currentClass = (data.classes || []).find(c => c.id === currentUser.classId) || currentClass;
+            localStorage.setItem('blk_session_class', JSON.stringify(currentClass));
+            appLogs = (data.logs || []).filter(l => l.name === currentUser.name);
+            document.getElementById('blk-name').textContent = (data.settings && data.settings.blkName) || 'BLK';
+            applyUserUI(); renderHistory();
+        }
+    }
+    document.getElementById('btn-refresh-data').addEventListener('click', refreshData);
+
+    function renderHistory() {
+        const bMap = { 'Hadir':'bg-emerald-100 text-emerald-700', 'Sakit':'bg-rose-100 text-rose-700', 'Ada Keperluan':'bg-amber-100 text-amber-700', 'Tanpa Keterangan':'bg-slate-200 text-slate-700' };
+        document.getElementById('history-list').innerHTML = appLogs.length === 0
+            ? `<div class="bg-white rounded-2xl p-6 text-center text-xs text-slate-400 border">Belum ada riwayat presensi.</div>`
+            : appLogs.map(l => `<div class="bg-white rounded-2xl p-3.5 border flex items-center justify-between"><div><p class="text-xs font-bold">${l.date} • ${l.time}</p><p class="text-[11px] text-slate-500">${l.note||'-'}</p></div><span class="px-2.5 py-1 rounded-full text-[10px] font-bold ${bMap[l.status]||''}">${l.status}</span></div>`).join('');
+    }
+
+    async function sendAttendance(status, note, date = todayIso, qrToken = '') {
+        const res = await fetch(API_URL, {
+            method: 'POST',
+            body: JSON.stringify({ action: 'recordAttendance', name: currentUser.name, classId: currentUser.classId, status, note, date, qrToken })
+        });
+        const out = await res.json();
+        showModal(out.status === 'ok' ? 'Berhasil!' : 'Ditolak', out.message);
+        if (out.status === 'ok') await refreshData();
+    }
+
+    async function stopCam() {
+        if (qrScanner && isCamOn) { try { await qrScanner.stop(); } catch (e) {} isCamOn = false; }
+        document.getElementById('qr-reader').classList.add('hidden');
+        document.getElementById('cam-placeholder').classList.remove('hidden');
+        document.getElementById('scan-overlay').classList.remove('hidden');
+        document.getElementById('btn-camera-text').textContent = 'Aktifkan Kamera Scan QR';
+    }
+
+    document.getElementById('btn-camera').addEventListener('click', async () => {
+        if (isCamOn) return stopCam();
+        document.getElementById('qr-reader').classList.remove('hidden');
+        document.getElementById('cam-placeholder').classList.add('hidden');
+        document.getElementById('scan-overlay').classList.add('hidden');
+        document.getElementById('btn-camera-text').textContent = 'Matikan Kamera';
+        qrScanner = new Html5Qrcode('qr-reader'); isCamOn = true;
+        await qrScanner.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 200, height: 200 } }, async (decoded) => {
+            await stopCam();
+            await sendAttendance('Hadir', 'Scan QR Kelas', todayIso, decoded.trim());
+        }, () => {});
+    });
+
+    document.getElementById('form-izin').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        await sendAttendance(
+            document.querySelector('input[name="jenis_izin"]:checked').value,
+            document.getElementById('izin-catatan').value.trim() || 'Pengajuan dari HP',
+            document.getElementById('izin-tanggal').value
+        );
+        document.getElementById('izin-catatan').value = '';
+    });
+
+    document.querySelectorAll('.nav-tab').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const t = btn.dataset.tab;
+            ['scan','izin','riwayat'].forEach(id => document.getElementById(`tab-${id}`).classList.toggle('hidden', id !== t));
+            document.querySelectorAll('.nav-tab').forEach(b => b.className = b.dataset.tab === t ? 'nav-tab flex flex-col items-center gap-1 px-4 py-1.5 rounded-xl text-blk-navy bg-blue-50/70' : 'nav-tab flex flex-col items-center gap-1 px-4 py-1.5 rounded-xl text-slate-400');
+        });
+    });
+
+    if (currentUser && !API_URL.includes('GANTI_DENGAN')) { applyUserUI(); refreshData(); }
+</script>
+</body>
+</html>

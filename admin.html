@@ -13,44 +13,70 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <script>
-        tailwind.config = {
-            theme: { extend: { fontFamily: { sans: ['Inter', 'sans-serif'] }, colors: { blk: { navy: '#0F2A4A', light: '#1B4374' } } } }
+        const API_URL = 'GANTI_DENGAN_URL_WEB_APP_GOOGLE_APPS_SCRIPT_ANDA';
+
+        const ADMIN_USERNAME = 'admin';
+        const ADMIN_PASSWORD = 'admin123';
+        let db = { settings: {}, classes: [], participants: [], logs: [], today: new Date().toISOString().split('T')[0] };
+
+        // Helper memuat gambar (prioritas logo lokal Jatim, fallback URL) agar bisa disisipkan ke PDF
+        function loadImageAsDataUrl(sources) {
+            return new Promise((resolve) => {
+                let idx = 0;
+                const tryNext = () => {
+                    if (idx >= sources.length) return resolve(null);
+                    const img = new Image();
+                    img.crossOrigin = 'anonymous';
+                    img.onload = () => {
+                        try {
+                            const canvas = document.createElement('canvas');
+                            canvas.width = img.naturalWidth || 200;
+                            canvas.height = img.naturalHeight || 240;
+                            const ctx = canvas.getContext('2d');
+                            ctx.drawImage(img, 0, 0);
+                            resolve(canvas.toDataURL('image/png'));
+                        } catch (e) {
+                            idx++;
+                            tryNext();
+                        }
+                    };
+                    img.onerror = () => {
+                        idx++;
+                        tryNext();
+                    };
+                    img.src = sources[idx];
+                };
+                tryNext();
+            });
         }
+
+        lucide.createIcons();
     </script>
-    <style>
-        @media print {
-            body * { visibility: hidden; }
-            #print-poster-area, #print-poster-area * { visibility: visible; }
-            #print-poster-area { position: fixed; left: 0; top: 0; width: 100%; min-height: 100vh; display: flex !important; flex-direction: column; justify-content: center; align-items: center; background: #fff !important; border: none !important; box-shadow: none !important; }
-            .no-print { display: none !important; }
-        }
-    </style>
 </head>
-<body class="bg-slate-100 text-slate-800 antialiased min-h-screen">
+<body class="bg-slate-100 text-slate-800 antialiased font-sans">
 
     <!-- ================= HALAMAN LOGIN ADMIN ================= -->
-    <div id="admin-login-screen" class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-blk-navy via-blk-light to-slate-900">
-        <div class="w-full max-w-sm bg-white rounded-3xl p-7 shadow-2xl border border-slate-200 space-y-6">
-            <div class="text-center space-y-2">
-                <div class="w-20 h-20 rounded-2xl bg-slate-50 border border-slate-200 p-2 flex items-center justify-center mx-auto shadow-md">
+    <div id="admin-login-screen" class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-blk-navy via-blk-dark to-blk-light">
+        <div class="w-full max-w-md bg-white rounded-3xl shadow-2xl p-6 sm:p-8 space-y-6">
+            <div class="text-center">
+                <div class="w-20 h-20 rounded-2xl bg-slate-50 border border-slate-200 p-2 flex items-center justify-center mx-auto mb-3 shadow-sm">
                     <img src="logo%20jatim.jpg" onerror="this.onerror=null;this.src='https://upload.wikimedia.org/wikipedia/commons/thumb/c/c8/Coat_of_arms_of_East_Java.svg/240px-Coat_of_arms_of_East_Java.svg.png';" alt="Logo Jawa Timur" class="w-full h-full object-contain">
                 </div>
-                <h1 class="text-xl font-extrabold text-slate-800">Login Admin BLK</h1>
-                <p class="text-xs text-slate-500">Provinsi Jawa Timur • Khusus Instruktur / Pengelola</p>
+                <h1 class="text-xl font-extrabold text-blk-navy">Admin Panel BLK</h1>
+                <p class="text-xs text-slate-500 mt-1">Masuk menggunakan akun Administrator / Instruktur</p>
             </div>
-
             <form id="form-admin-login" class="space-y-4">
                 <div>
                     <label for="admin-user" class="block text-xs font-semibold text-slate-700 mb-1.5">Username Admin</label>
-                    <input type="text" id="admin-user" required placeholder="Masukkan username admin" class="w-full px-4 py-3 rounded-xl border border-slate-300 text-sm bg-slate-50 focus:ring-2 focus:ring-blk-navy focus:outline-none">
+                    <input type="text" id="admin-user" required placeholder="admin" class="w-full px-4 py-3 rounded-xl border border-slate-300 text-sm bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blk-navy">
                 </div>
                 <div>
                     <label for="admin-pass" class="block text-xs font-semibold text-slate-700 mb-1.5">Password Admin</label>
-                    <input type="password" id="admin-pass" required placeholder="Masukkan password admin" class="w-full px-4 py-3 rounded-xl border border-slate-300 text-sm bg-slate-50 focus:ring-2 focus:ring-blk-navy focus:outline-none">
+                    <input type="password" id="admin-pass" required placeholder="••••••••" class="w-full px-4 py-3 rounded-xl border border-slate-300 text-sm bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blk-navy">
                 </div>
                 <div id="admin-login-error" class="hidden rounded-xl bg-rose-50 border border-rose-200 text-rose-700 px-3.5 py-2.5 text-xs font-medium"></div>
-                <button type="submit" class="w-full py-3.5 rounded-xl bg-blk-navy hover:bg-blk-light text-white font-bold text-sm shadow-md transition flex items-center justify-center gap-2">
-                    <i data-lucide="log-in" class="w-4 h-4"></i>
+                <button type="submit" class="w-full py-3.5 rounded-xl bg-blk-navy hover:bg-blk-light text-white font-bold text-sm shadow-md flex items-center justify-center gap-2 transition">
+                    <i data-lucide="lock" class="w-4 h-4"></i>
                     <span>Masuk Dashboard Admin</span>
                 </button>
             </form>
@@ -121,13 +147,28 @@
             <div class="bg-white rounded-2xl border shadow-sm p-5">
                 <h2 class="text-base font-bold mb-1">Tambah Kelas / Rombongan Belajar Baru</h2>
                 <p class="text-xs text-slate-500 mb-4">Setiap kelas otomatis mendapatkan <strong>QR Code unik</strong> tersendiri.</p>
-                <form id="form-add-class" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                    <input id="c-name" placeholder="Nama Kelas / Kejuruan *" required class="px-3 py-2 rounded-xl border text-xs lg:col-span-2">
-                    <input id="c-pj-name" placeholder="Nama Penanggung Jawab Kelas" required class="px-3 py-2 rounded-xl border text-xs">
-                    <input id="c-pj-nip" placeholder="NIP Penanggung Jawab" required class="px-3 py-2 rounded-xl border text-xs">
-                    <input type="date" id="c-start" required class="px-3 py-2 rounded-xl border text-xs">
-                    <input type="date" id="c-end" required class="px-3 py-2 rounded-xl border text-xs">
-                    <button type="submit" class="px-4 py-2 rounded-xl bg-blk-navy hover:bg-blk-light text-white text-xs font-semibold lg:col-span-3 sm:w-fit flex items-center gap-1.5"><i data-lucide="plus" class="w-4 h-4"></i>Buat Kelas & Generate QR Unik</button>
+                <form id="form-add-class" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                    <div class="lg:col-span-2">
+                        <label for="c-name" class="block text-[11px] font-semibold text-slate-700 mb-1">Nama Kelas / Kejuruan <span class="text-rose-500">*</span></label>
+                        <input id="c-name" placeholder="Contoh: TIK - Web & Desain Grafis" required class="w-full px-3 py-2 rounded-xl border text-xs">
+                    </div>
+                    <div>
+                        <label for="c-pj-name" class="block text-[11px] font-semibold text-slate-700 mb-1">Nama Penanggung Jawab Kelas <span class="text-rose-500">*</span></label>
+                        <input id="c-pj-name" placeholder="Contoh: Budi Santoso, S.Kom." required class="w-full px-3 py-2 rounded-xl border text-xs">
+                    </div>
+                    <div>
+                        <label for="c-pj-nip" class="block text-[11px] font-semibold text-slate-700 mb-1">NIP Penanggung Jawab <span class="text-rose-500">*</span></label>
+                        <input id="c-pj-nip" placeholder="Contoh: 19850412 201001 1 008" required class="w-full px-3 py-2 rounded-xl border text-xs">
+                    </div>
+                    <div>
+                        <label for="c-start" class="block text-[11px] font-semibold text-slate-700 mb-1">Tanggal Mulai Pelatihan <span class="text-rose-500">*</span></label>
+                        <input type="date" id="c-start" required class="w-full px-3 py-2 rounded-xl border text-xs">
+                    </div>
+                    <div>
+                        <label for="c-end" class="block text-[11px] font-semibold text-slate-700 mb-1">Tanggal Selesai Pelatihan <span class="text-rose-500">*</span></label>
+                        <input type="date" id="c-end" required class="w-full px-3 py-2 rounded-xl border text-xs">
+                    </div>
+                    <button type="submit" class="px-4 py-2.5 rounded-xl bg-blk-navy hover:bg-blk-light text-white text-xs font-semibold lg:col-span-3 sm:w-fit flex items-center gap-1.5"><i data-lucide="plus" class="w-4 h-4"></i>Buat Kelas & Generate QR Unik</button>
                 </form>
             </div>
 
@@ -195,7 +236,8 @@
                 <div id="print-poster-area" class="bg-white w-full max-w-[540px] rounded-3xl border-2 shadow-lg p-10 text-center space-y-5">
                     <div class="border-b-2 border-blk-navy pb-4 flex flex-col items-center">
                         <img src="logo%20jatim.jpg" onerror="this.onerror=null;this.src='https://upload.wikimedia.org/wikipedia/commons/thumb/c/c8/Coat_of_arms_of_East_Java.svg/240px-Coat_of_arms_of_East_Java.svg.png';" alt="Logo Jawa Timur" class="w-16 h-16 object-contain mb-2">
-                        <h2 id="qr-blk" class="text-xl font-extrabold text-blk-navy uppercase">BLK</h2>
+                        <h2 class="text-xl font-extrabold text-blk-navy uppercase">UPT BALAI LATIHAN KERJA (BLK)</h2>
+                        <p id="qr-blk" class="text-sm font-bold text-slate-700 uppercase mt-0.5">BLK</p>
                         <p class="text-xs text-slate-500 uppercase tracking-widest mt-1">Presensi Kehadiran Peserta Pelatihan</p>
                     </div>
                     <div class="bg-slate-50 rounded-2xl p-4 border">
@@ -243,6 +285,35 @@
                         <div><label class="block text-xs font-semibold mb-1">Nama Kepala Seksi Pelatihan & Sertifikasi</label><input id="s-kasi" required class="w-full px-3.5 py-2.5 rounded-xl border text-sm"></div>
                         <div><label class="block text-xs font-semibold mb-1">NIP Kepala Seksi</label><input id="s-kasi-nip" required class="w-full px-3.5 py-2.5 rounded-xl border text-sm"></div>
                     </div>
+
+                    <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div>
+                                <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wide">Validasi Lokasi Presensi (Radius 150 Meter)</h3>
+                                <p class="text-[11px] text-slate-500">Peserta hanya dapat melakukan scan presensi jika berada dalam radius 150 m dari titik BLK.</p>
+                            </div>
+                            <label class="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                                <input type="checkbox" id="s-geo-enabled" class="rounded border-slate-300 text-blk-navy focus:ring-blk-navy">
+                                <span>Aktifkan Cek Lokasi</span>
+                            </label>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div>
+                                <label class="block text-[11px] font-semibold text-slate-700 mb-1">Latitude BLK</label>
+                                <input type="number" step="any" id="s-geo-lat" placeholder="-7.871234" class="w-full px-3 py-2 rounded-xl border bg-white text-xs font-mono">
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-semibold text-slate-700 mb-1">Longitude BLK</label>
+                                <input type="number" step="any" id="s-geo-lng" placeholder="112.634567" class="w-full px-3 py-2 rounded-xl border bg-white text-xs font-mono">
+                            </div>
+                            <div class="flex items-end">
+                                <button type="button" id="btn-ambil-lokasi-blk" class="w-full px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blk-navy border border-blue-200 text-xs font-semibold flex items-center justify-center gap-1.5">
+                                    <i data-lucide="map-pin" class="w-3.5 h-3.5"></i><span>Ambil Lokasi Saat Ini</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
                     <div class="flex justify-end pt-2"><button type="submit" class="px-5 py-2.5 rounded-xl bg-blk-navy text-white text-sm font-semibold">Simpan Pengaturan</button></div>
                 </form>
             </div>
@@ -266,7 +337,7 @@
     <div id="toast" class="fixed bottom-5 right-5 z-50 hidden bg-slate-900 text-white px-4 py-3 rounded-2xl text-xs font-semibold shadow-xl no-print"></div>
 
 <script>
-    const API_URL = 'https://script.google.com/macros/s/AKfycbxMzo5iWFK-Lzh6TSRI2yJQ_XWGQGDGHTw7bd2swoLKbjGR0T5Ntzu8U9Oob-cSltultA/exec';
+    const API_URL = 'GANTI_DENGAN_URL_WEB_APP_GOOGLE_APPS_SCRIPT_ANDA';
 
     const ADMIN_USERNAME = 'admin';
     const ADMIN_PASSWORD = 'admin123';
@@ -283,6 +354,19 @@
         }
     }
 
+    async function fetchJsonSafe(url, options) {
+        if (!url || url.includes('GANTI_DENGAN')) {
+            throw new Error('API_URL belum diatur. Ganti dengan URL Web App Google Apps Script.');
+        }
+        const res = await fetch(url, options);
+        const text = await res.text();
+        try {
+            return JSON.parse(text);
+        } catch (err) {
+            throw new Error('Respons server bukan JSON (kemungkinan halaman error/login HTML). Periksa deployment Apps Script.');
+        }
+    }
+
     document.getElementById('form-admin-login').addEventListener('submit', async (e) => {
         e.preventDefault();
         const u = document.getElementById('admin-user').value.trim();
@@ -291,12 +375,54 @@
 
         let validPass = ADMIN_PASSWORD;
         try {
-            if (!API_URL.includes('GANTI_DENGAN')) {
-                const res = await fetch(`${API_URL}?action=getAll`);
-                const data = await res.json();
-                if (data && data.settings && data.settings.adminPassword) {
-                    validPass = data.settings.adminPassword;
-                }
+            const data = await fetchJsonSafe(`${API_URL}?action=getAll`);
+            if (data && data.settings && data.settings.adminPassword) {
+                validPass = data.settings.adminPassword;
+            }
+        } catch (ex) {}
+
+        if (u === ADMIN_USERNAME && p === validPass) {
+            err.classList.add('hidden');
+            sessionStorage.setItem('blk_admin_logged_in', 'true');
+            checkAdminAuth();
+        } else {
+            err.textContent = 'Username atau Password Admin salah!';
+            err.classList.remove('hidden');
+        }
+    });
+
+    document.getElementById('btn-admin-logout').addEventListener('click', () => {
+        sessionStorage.removeItem('blk_admin_logged_in');
+        document.getElementById('form-admin-login').reset();
+        checkAdminAuth();
+    });
+
+    function toast(msg) {
+        const t = document.getElementById('toast'); t.textContent = msg; t.classList.remove('hidden');
+        setTimeout(() => t.classList.add('hidden'), 3200);
+    }
+
+    function getClassName(id) {
+        const c = db.classes.find(x => x.id === id);
+        return c ? c.name : (id || '-');
+    }
+
+    async function loadAll() {
+        try {
+            const data = await fetchJsonSafe(`${API_URL}?action=getAll`);
+            db = {
+                settings: data.settings || {},
+                classes: data.classes || [],
+                participants: data.participants || [],
+                logs: data.logs || [],
+                today: data.today || new Date().toISOString().split('T')[0]
+            };
+            populateClassDropdowns();
+            renderAll();
+        } catch (err) {
+            toast(err.message);
+        }
+    }
             }
         } catch (ex) {}
 
@@ -364,7 +490,9 @@
         document.getElementById('s-blk').value = st.blkName || '';
         document.getElementById('s-kasi').value = st.kasiName || '';
         document.getElementById('s-kasi-nip').value = st.kasiNip || '';
-
+        document.getElementById('s-geo-enabled').checked = String(st.geoEnabled || '').toLowerCase() === 'true';
+        document.getElementById('s-geo-lat').value = st.geoLat || '';
+        document.getElementById('s-geo-lng').value = st.geoLng || '';
         document.getElementById('class-body').innerHTML = (db.classes || []).map(c => `
             <tr>
                 <td class="px-4 py-3 font-mono text-xs">${c.id}</td>
@@ -409,36 +537,36 @@
         if (!cls) return;
         document.getElementById('qr-blk').textContent = (db.settings && db.settings.blkName) || 'BLK';
         document.getElementById('qr-kelas').textContent = cls.name;
-        document.getElementById('qr-periode').textContent = `Periode: ${cls.startDate} s/d ${cls.endDate}`;
-        document.getElementById('qr-token-text').textContent = cls.qrToken;
-        const pill = document.getElementById('qr-status-pill');
-        pill.textContent = cls.status;
-        pill.className = cls.status === 'Aktif' ? 'inline-block mt-2 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700' : 'inline-block mt-2 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 text-slate-600';
-        document.getElementById('qr-box').innerHTML = '';
-        new QRCode(document.getElementById('qr-box'), { text: cls.qrToken, width: 210, height: 210, colorDark: '#0F2A4A' });
-    }
-    document.getElementById('qr-class-select').addEventListener('change', renderQR);
+    document.getElementById('btn-ambil-lokasi-blk').addEventListener('click', () => {
+        if (!navigator.geolocation) return toast('Browser tidak mendukung GPS/Geolocation.');
+        toast('Mengambil koordinat lokasi BLK...');
+        navigator.geolocation.getCurrentPosition(
+            (pos) => {
+                document.getElementById('s-geo-lat').value = pos.coords.latitude.toFixed(6);
+                document.getElementById('s-geo-lng').value = pos.coords.longitude.toFixed(6);
+                document.getElementById('s-geo-enabled').checked = true;
+                toast('Koordinat lokasi BLK berhasil diambil!');
+            },
+            (err) => toast('Gagal mengambil lokasi: ' + err.message),
+            { enableHighAccuracy: true, timeout: 10000 }
+        );
+    });
 
-    function openClassQR(id) {
-        document.getElementById('qr-class-select').value = id;
-        renderQR();
-        document.querySelector('[data-page="qrcode"]').click();
-    }
-
-    function getRecap() {
-        const cid = document.getElementById('r-class-select').value;
-        const s = document.getElementById('f-start').value, e = document.getElementById('f-end').value;
-        const fl = (db.logs || []).filter(l => (!cid || l.classId === cid) && (!s || l.date >= s) && (!e || l.date <= e));
-        return (db.participants || []).filter(p => !cid || p.classId === cid).map((p, i) => {
-            const my = fl.filter(l => l.name.toLowerCase() === p.name.toLowerCase());
-            const h = my.filter(l => l.status === 'Hadir').length;
-            const sk = my.filter(l => l.status === 'Sakit').length;
-            const k = my.filter(l => l.status === 'Ada Keperluan').length;
-            const a = my.filter(l => l.status === 'Tanpa Keterangan').length;
-            const t = h + sk + k + a;
-            return { no: i+1, name: p.name, h, sk, k, a, pct: `${t ? Math.round(h/t*100) : 0}%` };
-        });
-    }
+    document.getElementById('form-settings').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const settings = {
+            blkName: document.getElementById('s-blk').value,
+            kasiName: document.getElementById('s-kasi').value,
+            kasiNip: document.getElementById('s-kasi-nip').value,
+            geoEnabled: document.getElementById('s-geo-enabled').checked ? 'true' : 'false',
+            geoLat: document.getElementById('s-geo-lat').value.trim(),
+            geoLng: document.getElementById('s-geo-lng').value.trim(),
+            geoRadius: '150',
+            adminPassword: (db.settings && db.settings.adminPassword) || ADMIN_PASSWORD
+        };
+        await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: 'saveSettings', settings }) });
+        toast('Pengaturan BLK & lokasi tersimpan.'); await loadAll();
+    });
 
     function renderReport() {
         document.getElementById('r-body').innerHTML = getRecap().map(r => `
@@ -628,25 +756,76 @@
         const cid = document.getElementById('r-class-select').value;
         const cls = (db.classes || []).find(c => c.id === cid) || {};
         const st = db.settings || {};
-        const aoa = [[(st.blkName||'').toUpperCase()], ['LAPORAN REKAPITULASI PRESENSI'], ['Kelas', cls.name || '-'], [], ['No','Nama Peserta','Hadir','Sakit','Ada Keperluan','Tanpa Keterangan','%']];
+        const blkName = (st.blkName || 'UPT BALAI LATIHAN KERJA WONOJATI MALANG').toUpperCase();
+        const aoa = [
+            ['PEMERINTAH PROVINSI JAWA TIMUR'],
+            ['DINAS TENAGA KERJA DAN TRANSMIGRASI'],
+            [blkName],
+            ['Jalan Raya Mondoroko No.1 Singosari'],
+            ['MALANG - 65153'],
+            [],
+            ['DAFTAR HADIR PESERTA PELATIHAN'],
+            ['Kelas / Kejuruan', cls.name || '-'],
+            ['Periode Pelatihan', `${cls.startDate || '-'} s/d ${cls.endDate || '-'}`],
+            [],
+            ['No','Nama Peserta','Hadir','Sakit','Ada Keperluan','Tanpa Keterangan','%']
+        ];
         getRecap().forEach(r => aoa.push([r.no, r.name, r.h, r.sk, r.k, r.a, r.pct]));
         aoa.push([], ['Mengetahui,', '', '', '', 'Penanggung Jawab Kelas,'], ['Kepala Seksi Pelatihan dan Sertifikasi'], [], [], [st.kasiName, '', '', '', cls.pjName], [`NIP. ${st.kasiNip}`, '', '', '', `NIP. ${cls.pjNip}`]);
         const wb = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Laporan');
+        const ws = XLSX.utils.aoa_to_sheet(aoa);
+        ws['!merges'] = [
+            { s: { r: 0, c: 0 }, e: { r: 0, c: 6 } },
+            { s: { r: 1, c: 0 }, e: { r: 1, c: 6 } },
+            { s: { r: 2, c: 0 }, e: { r: 2, c: 6 } },
+            { s: { r: 3, c: 0 }, e: { r: 3, c: 6 } },
+            { s: { r: 4, c: 0 }, e: { r: 4, c: 6 } },
+            { s: { r: 6, c: 0 }, e: { r: 6, c: 6 } }
+        ];
+        ws['!cols'] = [{ wch: 6 }, { wch: 30 }, { wch: 10 }, { wch: 10 }, { wch: 15 }, { wch: 18 }, { wch: 10 }];
+        XLSX.utils.book_append_sheet(wb, ws, 'Laporan');
         XLSX.writeFile(wb, `Laporan_Presensi_${cid || 'BLK'}.xlsx`);
     });
 
-    document.getElementById('btn-pdf').addEventListener('click', () => {
+    document.getElementById('btn-pdf').addEventListener('click', async () => {
         const cid = document.getElementById('r-class-select').value;
         const cls = (db.classes || []).find(c => c.id === cid) || {};
         const st = db.settings || {};
+        const blkName = (st.blkName || 'UPT BALAI LATIHAN KERJA WONOJATI MALANG').toUpperCase();
         const { jsPDF } = window.jspdf;
         const doc = new jsPDF('p', 'mm', 'a4');
-        doc.setFont('helvetica', 'bold').setFontSize(13).text((st.blkName||'').toUpperCase(), 105, 18, { align: 'center' });
-        doc.setFontSize(11).text('LAPORAN REKAPITULASI PRESENSI PESERTA PELATIHAN', 105, 25, { align: 'center' });
-        doc.line(14, 29, 196, 29);
-        doc.setFont('helvetica', 'normal').setFontSize(9.5).text(`Kelas / Kejuruan : ${cls.name||'-'}`, 14, 37);
-        doc.autoTable({ startY: 43, head: [['No','Nama Peserta','Hadir','Sakit','Ada Keperluan','Tanpa Ket.','%']], body: getRecap().map(r => [r.no, r.name, r.h, r.sk, r.k, r.a, r.pct]), theme: 'grid', headStyles: { fillColor: [15,42,74] } });
+
+        // Logo Provinsi Jawa Timur di sisi kiri kop surat
+        const logoDataUrl = await loadImageAsDataUrl([
+            'logo%20jatim.jpg',
+            'https://upload.wikimedia.org/wikipedia/commons/thumb/c/c8/Coat_of_arms_of_East_Java.svg/240px-Coat_of_arms_of_East_Java.svg.png'
+        ]);
+        if (logoDataUrl) {
+            try { doc.addImage(logoDataUrl, 'PNG', 16, 12, 20, 25); } catch (e) {}
+        }
+
+        // Teks Kop Surat (rata tengah area kanan logo)
+        doc.setFont('helvetica', 'normal').setFontSize(10.5).text('PEMERINTAH PROVINSI JAWA TIMUR', 115, 16, { align: 'center' });
+        doc.setFontSize(11).text('DINAS TENAGA KERJA DAN TRANSMIGRASI', 115, 21.5, { align: 'center' });
+        doc.setFont('helvetica', 'bold').setFontSize(12.5).text(blkName, 115, 27.5, { align: 'center' });
+        doc.setFont('helvetica', 'normal').setFontSize(10).text('Jalan Raya Mondoroko No.1 Singosari', 115, 33, { align: 'center' });
+        doc.setFont('helvetica', 'bold').setFontSize(10.5).text('MALANG - 65153', 115, 38.5, { align: 'center' });
+
+        // Garis pemisah tebal khas kop surat
+        doc.setLineWidth(1.1).line(14, 42, 196, 42);
+
+        // Judul Laporan bergaris bawah
+        doc.setFont('helvetica', 'bold').setFontSize(12);
+        const title = 'DAFTAR HADIR PESERTA PELATIHAN';
+        doc.text(title, 105, 52, { align: 'center' });
+        const titleW = doc.getTextWidth(title);
+        doc.setLineWidth(0.5).line(105 - titleW / 2, 53.5, 105 + titleW / 2, 53.5);
+
+        doc.setFont('helvetica', 'normal').setFontSize(9.5);
+        doc.text(`Kelas / Kejuruan : ${cls.name || '-'}`, 14, 61);
+        doc.text(`Periode Pelatihan : ${cls.startDate || '-'} s/d ${cls.endDate || '-'}`, 14, 66.5);
+
+        doc.autoTable({ startY: 72, head: [['No','Nama Peserta','Hadir','Sakit','Ada Keperluan','Tanpa Ket.','%']], body: getRecap().map(r => [r.no, r.name, r.h, r.sk, r.k, r.a, r.pct]), theme: 'grid', headStyles: { fillColor: [15,42,74] } });
         const y = doc.lastAutoTable.finalY + 18;
         doc.text('Mengetahui,', 25, y); doc.text('Kepala Seksi Pelatihan dan Sertifikasi', 25, y+5);
         doc.setFont('helvetica','bold').text(st.kasiName||'', 25, y+26); doc.setFont('helvetica','normal').text(`NIP. ${st.kasiNip||''}`, 25, y+31);

@@ -1,0 +1,840 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Panel - Presensi Pelatihan BLK</title>
+    <link rel="icon" href="https://upload.wikimedia.org/wikipedia/commons/thumb/c/c8/Coat_of_arms_of_East_Java.svg/240px-Coat_of_arms_of_East_Java.svg.png">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script>
+        const API_URL = 'GANTI_DENGAN_URL_WEB_APP_GOOGLE_APPS_SCRIPT_ANDA';
+
+        const ADMIN_USERNAME = 'admin';
+        const ADMIN_PASSWORD = 'admin123';
+        let db = { settings: {}, classes: [], participants: [], logs: [], today: new Date().toISOString().split('T')[0] };
+
+        // Helper memuat gambar (prioritas logo lokal Jatim, fallback URL) agar bisa disisipkan ke PDF
+        function loadImageAsDataUrl(sources) {
+            return new Promise((resolve) => {
+                let idx = 0;
+                const tryNext = () => {
+                    if (idx >= sources.length) return resolve(null);
+                    const img = new Image();
+                    img.crossOrigin = 'anonymous';
+                    img.onload = () => {
+                        try {
+                            const canvas = document.createElement('canvas');
+                            canvas.width = img.naturalWidth || 200;
+                            canvas.height = img.naturalHeight || 240;
+                            const ctx = canvas.getContext('2d');
+                            ctx.drawImage(img, 0, 0);
+                            resolve(canvas.toDataURL('image/png'));
+                        } catch (e) {
+                            idx++;
+                            tryNext();
+                        }
+                    };
+                    img.onerror = () => {
+                        idx++;
+                        tryNext();
+                    };
+                    img.src = sources[idx];
+                };
+                tryNext();
+            });
+        }
+
+        lucide.createIcons();
+    </script>
+</head>
+<body class="bg-slate-100 text-slate-800 antialiased font-sans">
+
+    <!-- ================= HALAMAN LOGIN ADMIN ================= -->
+    <div id="admin-login-screen" class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-blk-navy via-blk-dark to-blk-light">
+        <div class="w-full max-w-md bg-white rounded-3xl shadow-2xl p-6 sm:p-8 space-y-6">
+            <div class="text-center">
+                <div class="w-20 h-20 rounded-2xl bg-slate-50 border border-slate-200 p-2 flex items-center justify-center mx-auto mb-3 shadow-sm">
+                    <img src="logo%20jatim.jpg" onerror="this.onerror=null;this.src='https://upload.wikimedia.org/wikipedia/commons/thumb/c/c8/Coat_of_arms_of_East_Java.svg/240px-Coat_of_arms_of_East_Java.svg.png';" alt="Logo Jawa Timur" class="w-full h-full object-contain">
+                </div>
+                <h1 class="text-xl font-extrabold text-blk-navy">Admin Panel BLK</h1>
+                <p class="text-xs text-slate-500 mt-1">Masuk menggunakan akun Administrator / Instruktur</p>
+            </div>
+            <form id="form-admin-login" class="space-y-4">
+                <div>
+                    <label for="admin-user" class="block text-xs font-semibold text-slate-700 mb-1.5">Username Admin</label>
+                    <input type="text" id="admin-user" required placeholder="admin" class="w-full px-4 py-3 rounded-xl border border-slate-300 text-sm bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blk-navy">
+                </div>
+                <div>
+                    <label for="admin-pass" class="block text-xs font-semibold text-slate-700 mb-1.5">Password Admin</label>
+                    <input type="password" id="admin-pass" required placeholder="••••••••" class="w-full px-4 py-3 rounded-xl border border-slate-300 text-sm bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blk-navy">
+                </div>
+                <div id="admin-login-error" class="hidden rounded-xl bg-rose-50 border border-rose-200 text-rose-700 px-3.5 py-2.5 text-xs font-medium"></div>
+                <button type="submit" class="w-full py-3.5 rounded-xl bg-blk-navy hover:bg-blk-light text-white font-bold text-sm shadow-md flex items-center justify-center gap-2 transition">
+                    <i data-lucide="lock" class="w-4 h-4"></i>
+                    <span>Masuk Dashboard Admin</span>
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- ================= APLIKASI DASHBOARD ADMIN ================= -->
+    <div id="admin-app-wrapper" class="hidden min-h-screen flex flex-col lg:flex-row">
+
+    <!-- Sidebar -->
+    <aside class="w-full lg:w-64 bg-blk-navy text-white flex flex-col shrink-0 no-print">
+        <div class="px-5 py-4 border-b border-white/10 flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-white p-1 flex items-center justify-center shrink-0">
+                <img src="logo%20jatim.jpg" onerror="this.onerror=null;this.src='https://upload.wikimedia.org/wikipedia/commons/thumb/c/c8/Coat_of_arms_of_East_Java.svg/240px-Coat_of_arms_of_East_Java.svg.png';" alt="Logo Jawa Timur" class="w-full h-full object-contain">
+            </div>
+            <div class="min-w-0">
+                <h1 class="text-sm font-bold leading-tight">BLK Admin Panel</h1>
+                <p id="sidebar-unit" class="text-[10px] text-slate-300 truncate">Provinsi Jawa Timur</p>
+            </div>
+        </div>
+        <nav class="flex lg:flex-col overflow-x-auto p-2.5 lg:p-3 gap-1.5">
+            <button data-page="dashboard" class="nav-btn shrink-0 lg:w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-blue-600 text-white"><i data-lucide="layout-dashboard" class="w-4 h-4"></i>Dashboard</button>
+            <button data-page="kelas" class="nav-btn shrink-0 lg:w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-medium text-slate-300 hover:bg-white/10"><i data-lucide="layers" class="w-4 h-4"></i>Kelola Kelas</button>
+            <button data-page="peserta" class="nav-btn shrink-0 lg:w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-medium text-slate-300 hover:bg-white/10"><i data-lucide="users" class="w-4 h-4"></i>Data Peserta</button>
+            <button data-page="qrcode" class="nav-btn shrink-0 lg:w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-medium text-slate-300 hover:bg-white/10"><i data-lucide="qr-code" class="w-4 h-4"></i>Cetak QR Code</button>
+            <button data-page="laporan" class="nav-btn shrink-0 lg:w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-medium text-slate-300 hover:bg-white/10"><i data-lucide="file-spreadsheet" class="w-4 h-4"></i>Laporan Presensi</button>
+            <button data-page="pengaturan" class="nav-btn shrink-0 lg:w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-medium text-slate-300 hover:bg-white/10"><i data-lucide="settings" class="w-4 h-4"></i>Pengaturan BLK</button>
+            <button id="btn-admin-logout" type="button" class="shrink-0 lg:w-full lg:mt-4 flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-medium text-rose-300 hover:bg-rose-500/20"><i data-lucide="log-out" class="w-4 h-4"></i>Logout</button>
+        </nav>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="flex-1 p-4 sm:p-6 max-w-6xl w-full mx-auto space-y-6">
+
+        <!-- 1. DASHBOARD -->
+        <section id="page-dashboard" class="space-y-5">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+                <div>
+                    <h2 class="text-base font-bold text-slate-800">Ringkasan Kehadiran Hari Ini</h2>
+                    <p id="dash-date-label" class="text-xs text-slate-500">Data real-time dari Google Sheets</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <button id="btn-refresh" class="px-3.5 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 text-xs font-semibold flex items-center gap-1.5"><i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>Refresh</button>
+                    <button id="btn-auto-absent" class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm"><i data-lucide="user-x" class="w-3.5 h-3.5"></i>Otomatis "Tanpa Keterangan"</button>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <div class="bg-white rounded-2xl p-4 border shadow-sm"><p class="text-[11px] font-semibold text-slate-500 uppercase">Kelas Aktif</p><p id="d-kelas-aktif" class="text-3xl font-extrabold text-blue-600 mt-1">0</p></div>
+                <div class="bg-white rounded-2xl p-4 border shadow-sm"><p class="text-[11px] font-semibold text-emerald-600 uppercase">Hadir Hari Ini</p><p id="d-hadir" class="text-3xl font-extrabold text-emerald-600 mt-1">0</p></div>
+                <div class="bg-white rounded-2xl p-4 border shadow-sm"><p class="text-[11px] font-semibold text-amber-600 uppercase">Sakit / Izin</p><p id="d-izin" class="text-3xl font-extrabold text-amber-600 mt-1">0</p></div>
+                <div class="bg-white rounded-2xl p-4 border shadow-sm"><p class="text-[11px] font-semibold text-rose-600 uppercase">Tanpa Ket.</p><p id="d-alpa" class="text-3xl font-extrabold text-rose-600 mt-1">0</p></div>
+            </div>
+
+            <div class="bg-white rounded-2xl border shadow-sm overflow-hidden">
+                <div class="px-5 py-3.5 border-b"><h3 class="text-sm font-bold">Log Presensi Terbaru</h3></div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead><tr class="bg-slate-50 text-[11px] font-semibold text-slate-500 uppercase border-b"><th class="px-4 py-3">Nama</th><th class="px-4 py-3">Kelas</th><th class="px-4 py-3">Tanggal</th><th class="px-4 py-3">Waktu</th><th class="px-4 py-3">Status</th></tr></thead>
+                        <tbody id="d-logs" class="divide-y text-xs sm:text-sm"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- 2. KELOLA KELAS / ROMBEL -->
+        <section id="page-kelas" class="hidden space-y-5">
+            <div class="bg-white rounded-2xl border shadow-sm p-5">
+                <h2 class="text-base font-bold mb-1">Tambah Kelas / Rombongan Belajar Baru</h2>
+                <p class="text-xs text-slate-500 mb-4">Setiap kelas otomatis mendapatkan <strong>QR Code unik</strong> tersendiri.</p>
+                <form id="form-add-class" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                    <div class="lg:col-span-2">
+                        <label for="c-name" class="block text-[11px] font-semibold text-slate-700 mb-1">Nama Kelas / Kejuruan <span class="text-rose-500">*</span></label>
+                        <input id="c-name" placeholder="Contoh: TIK - Web & Desain Grafis" required class="w-full px-3 py-2 rounded-xl border text-xs">
+                    </div>
+                    <div>
+                        <label for="c-pj-name" class="block text-[11px] font-semibold text-slate-700 mb-1">Nama Penanggung Jawab Kelas <span class="text-rose-500">*</span></label>
+                        <input id="c-pj-name" placeholder="Contoh: Budi Santoso, S.Kom." required class="w-full px-3 py-2 rounded-xl border text-xs">
+                    </div>
+                    <div>
+                        <label for="c-pj-nip" class="block text-[11px] font-semibold text-slate-700 mb-1">NIP Penanggung Jawab <span class="text-rose-500">*</span></label>
+                        <input id="c-pj-nip" placeholder="Contoh: 19850412 201001 1 008" required class="w-full px-3 py-2 rounded-xl border text-xs">
+                    </div>
+                    <div>
+                        <label for="c-start" class="block text-[11px] font-semibold text-slate-700 mb-1">Tanggal Mulai Pelatihan <span class="text-rose-500">*</span></label>
+                        <input type="date" id="c-start" required class="w-full px-3 py-2 rounded-xl border text-xs">
+                    </div>
+                    <div>
+                        <label for="c-end" class="block text-[11px] font-semibold text-slate-700 mb-1">Tanggal Selesai Pelatihan <span class="text-rose-500">*</span></label>
+                        <input type="date" id="c-end" required class="w-full px-3 py-2 rounded-xl border text-xs">
+                    </div>
+                    <button type="submit" class="px-4 py-2.5 rounded-xl bg-blk-navy hover:bg-blk-light text-white text-xs font-semibold lg:col-span-3 sm:w-fit flex items-center gap-1.5"><i data-lucide="plus" class="w-4 h-4"></i>Buat Kelas & Generate QR Unik</button>
+                </form>
+            </div>
+
+            <div class="bg-white rounded-2xl border shadow-sm overflow-hidden">
+                <div class="p-4 border-b"><h3 class="text-sm font-bold">Daftar Kelas / Rombel</h3></div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead><tr class="bg-slate-50 text-[11px] font-semibold text-slate-500 uppercase border-b"><th class="px-4 py-3">ID</th><th class="px-4 py-3">Nama Kelas</th><th class="px-4 py-3">Penanggung Jawab</th><th class="px-4 py-3">Periode</th><th class="px-4 py-3 text-center">Status</th><th class="px-4 py-3 text-right">Aksi</th></tr></thead>
+                        <tbody id="class-body" class="divide-y text-xs sm:text-sm"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- 3. DATA PESERTA (PER KELAS) -->
+        <section id="page-peserta" class="hidden space-y-5">
+            <div class="bg-white rounded-2xl border shadow-sm p-5 space-y-4">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                        <h3 class="text-base font-bold">Import Data Peserta per Kelas</h3>
+                        <p class="text-xs text-slate-500">Pilih kelas tujuan, lalu unggah file Excel. Sistem otomatis melewati baris kop surat dan mendeteksi kolom <strong>NAMA</strong>.</p>
+                    </div>
+                    <select id="p-class-select" class="px-3.5 py-2 rounded-xl border border-blue-300 bg-blue-50 text-xs font-bold text-blk-navy"></select>
+                </div>
+
+                <div class="flex flex-wrap gap-2">
+                    <button id="btn-template" class="px-3.5 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5"><i data-lucide="download" class="w-4 h-4 text-emerald-600"></i>Template Excel</button>
+                    <button id="btn-export-akun" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5"><i data-lucide="key-round" class="w-4 h-4"></i>Export Akun Kelas Ini</button>
+                </div>
+
+                <label class="flex flex-col items-center justify-center p-5 border-2 border-dashed border-blue-300 bg-blue-50/40 rounded-2xl cursor-pointer">
+                    <i data-lucide="file-up" class="w-7 h-7 text-blue-600 mb-1"></i>
+                    <span class="text-xs font-bold text-slate-700">Upload file Excel (.xlsx / .xls / .csv)</span>
+                    <input id="excel-input" type="file" accept=".xlsx,.xls,.csv" class="sr-only">
+                </label>
+            </div>
+
+            <div class="bg-white rounded-2xl border shadow-sm overflow-hidden">
+                <div class="p-4 border-b flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <h3 class="text-sm font-bold">Daftar Peserta (<span id="p-count">0</span>)</h3>
+                    <form id="form-add-p" class="flex gap-2">
+                        <input id="in-p-name" placeholder="Nama peserta baru..." required class="px-3 py-2 rounded-xl border text-xs">
+                        <button type="submit" class="px-3.5 py-2 rounded-xl bg-blk-navy text-white text-xs font-semibold">Tambah</button>
+                    </form>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead><tr class="bg-slate-50 text-[11px] font-semibold text-slate-500 uppercase border-b"><th class="px-4 py-3">No</th><th class="px-4 py-3">Nama Peserta</th><th class="px-4 py-3">Username</th><th class="px-4 py-3">Password</th><th class="px-4 py-3 text-right">Aksi</th></tr></thead>
+                        <tbody id="p-body" class="divide-y text-sm"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- 4. CETAK QR CODE UNIK PER KELAS -->
+        <section id="page-qrcode" class="hidden space-y-5">
+            <div class="bg-white p-4 rounded-2xl border shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3 no-print">
+                <div class="flex items-center gap-3">
+                    <label class="text-xs font-bold text-slate-700">Pilih Kelas:</label>
+                    <select id="qr-class-select" class="px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-semibold"></select>
+                </div>
+                <button onclick="window.print()" class="px-4 py-2 rounded-xl bg-blk-navy text-white text-xs font-semibold flex items-center gap-2 self-start"><i data-lucide="printer" class="w-4 h-4"></i>Cetak Poster QR</button>
+            </div>
+            <div class="flex justify-center">
+                <div id="print-poster-area" class="bg-white w-full max-w-[540px] rounded-3xl border-2 shadow-lg p-10 text-center space-y-5">
+                    <div class="border-b-2 border-blk-navy pb-4 flex flex-col items-center">
+                        <img src="logo%20jatim.jpg" onerror="this.onerror=null;this.src='https://upload.wikimedia.org/wikipedia/commons/thumb/c/c8/Coat_of_arms_of_East_Java.svg/240px-Coat_of_arms_of_East_Java.svg.png';" alt="Logo Jawa Timur" class="w-16 h-16 object-contain mb-2">
+                        <h2 class="text-xl font-extrabold text-blk-navy uppercase">UPT BALAI LATIHAN KERJA (BLK)</h2>
+                        <p id="qr-blk" class="text-sm font-bold text-slate-700 uppercase mt-0.5">BLK</p>
+                        <p class="text-xs text-slate-500 uppercase tracking-widest mt-1">Presensi Kehadiran Peserta Pelatihan</p>
+                    </div>
+                    <div class="bg-slate-50 rounded-2xl p-4 border">
+                        <p id="qr-kelas" class="text-lg font-bold text-slate-800">-</p>
+                        <p id="qr-periode" class="text-xs text-slate-500 mt-1">-</p>
+                        <span id="qr-status-pill" class="inline-block mt-2 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700">Aktif</span>
+                    </div>
+                    <div class="flex flex-col items-center">
+                        <div class="p-4 border-4 border-blk-navy rounded-3xl"><div id="qr-box"></div></div>
+                        <p id="qr-token-text" class="text-[11px] font-mono text-slate-400 mt-2"></p>
+                    </div>
+                    <p class="text-xs text-slate-600">Buka aplikasi <strong>peserta.html</strong> di HP → Login → Scan QR Code ini.</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- 5. LAPORAN PRESENSI (PER KELAS) -->
+        <section id="page-laporan" class="hidden space-y-5">
+            <div class="bg-white p-4 rounded-2xl border shadow-sm flex flex-col lg:flex-row lg:items-end justify-between gap-3">
+                <div class="flex flex-wrap gap-3">
+                    <div><label class="block text-[11px] font-semibold mb-1">Kelas / Rombel</label><select id="r-class-select" class="px-3 py-2 rounded-xl border text-xs font-semibold"></select></div>
+                    <div><label class="block text-[11px] font-semibold mb-1">Dari</label><input type="date" id="f-start" class="px-3 py-2 rounded-xl border text-xs"></div>
+                    <div><label class="block text-[11px] font-semibold mb-1">Sampai</label><input type="date" id="f-end" class="px-3 py-2 rounded-xl border text-xs"></div>
+                </div>
+                <div class="flex gap-2">
+                    <button id="btn-excel" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold">Export Excel</button>
+                    <button id="btn-pdf" class="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-semibold">Export PDF</button>
+                </div>
+            </div>
+            <div class="bg-white rounded-2xl border shadow-sm overflow-hidden">
+                <table class="w-full text-left border-collapse">
+                    <thead><tr class="bg-slate-50 text-[11px] font-semibold text-slate-500 uppercase border-b"><th class="px-4 py-3 text-center">No</th><th class="px-4 py-3">Nama Peserta</th><th class="px-4 py-3 text-center">Hadir</th><th class="px-4 py-3 text-center">Sakit</th><th class="px-4 py-3 text-center">Ada Keperluan</th><th class="px-4 py-3 text-center">Tanpa Ket.</th><th class="px-4 py-3 text-center">%</th></tr></thead>
+                    <tbody id="r-body" class="divide-y text-sm"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- 6. PENGATURAN UMUM BLK -->
+        <section id="page-pengaturan" class="hidden max-w-3xl space-y-5">
+            <div class="bg-white rounded-2xl border shadow-sm p-6">
+                <h2 class="text-base font-bold mb-4">Pengaturan Umum Unit Kerja (BLK)</h2>
+                <form id="form-settings" class="space-y-4">
+                    <div><label class="block text-xs font-semibold mb-1">Nama BLK / Unit Kerja</label><input id="s-blk" required class="w-full px-3.5 py-2.5 rounded-xl border text-sm"></div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div><label class="block text-xs font-semibold mb-1">Nama Kepala Seksi Pelatihan & Sertifikasi</label><input id="s-kasi" required class="w-full px-3.5 py-2.5 rounded-xl border text-sm"></div>
+                        <div><label class="block text-xs font-semibold mb-1">NIP Kepala Seksi</label><input id="s-kasi-nip" required class="w-full px-3.5 py-2.5 rounded-xl border text-sm"></div>
+                    </div>
+
+                    <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div>
+                                <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wide">Validasi Lokasi Presensi (Radius 150 Meter)</h3>
+                                <p class="text-[11px] text-slate-500">Peserta hanya dapat melakukan scan presensi jika berada dalam radius 150 m dari titik BLK.</p>
+                            </div>
+                            <label class="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                                <input type="checkbox" id="s-geo-enabled" class="rounded border-slate-300 text-blk-navy focus:ring-blk-navy">
+                                <span>Aktifkan Cek Lokasi</span>
+                            </label>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div>
+                                <label class="block text-[11px] font-semibold text-slate-700 mb-1">Latitude BLK</label>
+                                <input type="number" step="any" id="s-geo-lat" placeholder="-7.871234" class="w-full px-3 py-2 rounded-xl border bg-white text-xs font-mono">
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-semibold text-slate-700 mb-1">Longitude BLK</label>
+                                <input type="number" step="any" id="s-geo-lng" placeholder="112.634567" class="w-full px-3 py-2 rounded-xl border bg-white text-xs font-mono">
+                            </div>
+                            <div class="flex items-end">
+                                <button type="button" id="btn-ambil-lokasi-blk" class="w-full px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blk-navy border border-blue-200 text-xs font-semibold flex items-center justify-center gap-1.5">
+                                    <i data-lucide="map-pin" class="w-3.5 h-3.5"></i><span>Ambil Lokasi Saat Ini</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="flex justify-end pt-2"><button type="submit" class="px-5 py-2.5 rounded-xl bg-blk-navy text-white text-sm font-semibold">Simpan Pengaturan</button></div>
+                </form>
+            </div>
+
+            <!-- UBAH PASSWORD ADMIN -->
+            <div class="bg-white rounded-2xl border shadow-sm p-6">
+                <h2 class="text-base font-bold mb-1 flex items-center gap-2"><i data-lucide="key-round" class="w-4 h-4 text-blk-navy"></i>Keamanan Akun Admin</h2>
+                <p class="text-xs text-slate-500 mb-4">Ubah password login dashboard Admin (tersimpan aman di Google Sheets).</p>
+                <form id="form-admin-change-pass" class="space-y-4 max-w-md">
+                    <div><label class="block text-xs font-semibold mb-1">Password Lama</label><input type="password" id="acp-old" required class="w-full px-3.5 py-2.5 rounded-xl border text-sm"></div>
+                    <div><label class="block text-xs font-semibold mb-1">Password Baru</label><input type="password" id="acp-new" required minlength="4" class="w-full px-3.5 py-2.5 rounded-xl border text-sm"></div>
+                    <div><label class="block text-xs font-semibold mb-1">Konfirmasi Password Baru</label><input type="password" id="acp-confirm" required minlength="4" class="w-full px-3.5 py-2.5 rounded-xl border text-sm"></div>
+                    <button type="submit" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold">Ubah Password Admin</button>
+                </form>
+            </div>
+        </section>
+    </main>
+
+    </div>
+
+    <div id="toast" class="fixed bottom-5 right-5 z-50 hidden bg-slate-900 text-white px-4 py-3 rounded-2xl text-xs font-semibold shadow-xl no-print"></div>
+
+<script>
+    const API_URL = 'https://script.google.com/macros/s/AKfycbxMzo5iWFK-Lzh6TSRI2yJQ_XWGQGDGHTw7bd2swoLKbjGR0T5Ntzu8U9Oob-cSltultA/exec';
+
+    const ADMIN_USERNAME = 'admin';
+    const ADMIN_PASSWORD = 'admin123';
+    let db = { settings: {}, classes: [], participants: [], logs: [], today: new Date().toISOString().split('T')[0] };
+
+    lucide.createIcons();
+
+    function checkAdminAuth() {
+        const loggedIn = sessionStorage.getItem('blk_admin_logged_in') === 'true';
+        document.getElementById('admin-login-screen').classList.toggle('hidden', loggedIn);
+        document.getElementById('admin-app-wrapper').classList.toggle('hidden', !loggedIn);
+        if (loggedIn) {
+            loadAll();
+        }
+    }
+
+    async function fetchJsonSafe(url, options) {
+        if (!url || url.includes('GANTI_DENGAN')) {
+            throw new Error('API_URL belum diatur. Ganti dengan URL Web App Google Apps Script.');
+        }
+        const res = await fetch(url, options);
+        const text = await res.text();
+        try {
+            return JSON.parse(text);
+        } catch (err) {
+            throw new Error('Respons server bukan JSON (kemungkinan halaman error/login HTML). Periksa deployment Apps Script.');
+        }
+    }
+
+    document.getElementById('form-admin-login').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const u = document.getElementById('admin-user').value.trim();
+        const p = document.getElementById('admin-pass').value;
+        const err = document.getElementById('admin-login-error');
+
+        let validPass = ADMIN_PASSWORD;
+        try {
+            const data = await fetchJsonSafe(`${API_URL}?action=getAll`);
+            if (data && data.settings && data.settings.adminPassword) {
+                validPass = data.settings.adminPassword;
+            }
+        } catch (ex) {}
+
+        if (u === ADMIN_USERNAME && p === validPass) {
+            err.classList.add('hidden');
+            sessionStorage.setItem('blk_admin_logged_in', 'true');
+            checkAdminAuth();
+        } else {
+            err.textContent = 'Username atau Password Admin salah!';
+            err.classList.remove('hidden');
+        }
+    });
+
+    document.getElementById('btn-admin-logout').addEventListener('click', () => {
+        sessionStorage.removeItem('blk_admin_logged_in');
+        document.getElementById('form-admin-login').reset();
+        checkAdminAuth();
+    });
+
+    function toast(msg) {
+        const t = document.getElementById('toast'); t.textContent = msg; t.classList.remove('hidden');
+        setTimeout(() => t.classList.add('hidden'), 3200);
+    }
+
+    function getClassName(id) {
+        const c = db.classes.find(x => x.id === id);
+        return c ? c.name : (id || '-');
+    }
+
+    async function loadAll() {
+        try {
+            const data = await fetchJsonSafe(`${API_URL}?action=getAll`);
+            db = {
+                settings: data.settings || {},
+                classes: data.classes || [],
+                participants: data.participants || [],
+                logs: data.logs || [],
+                today: data.today || new Date().toISOString().split('T')[0]
+            };
+            populateClassDropdowns();
+            renderAll();
+        } catch (err) {
+            toast(err.message);
+        }
+    }
+            }
+        } catch (ex) {}
+
+        if (u === ADMIN_USERNAME && p === validPass) {
+            err.classList.add('hidden');
+            sessionStorage.setItem('blk_admin_logged_in', 'true');
+            checkAdminAuth();
+        } else {
+            err.textContent = 'Username atau Password Admin salah!';
+            err.classList.remove('hidden');
+        }
+    });
+
+    document.getElementById('btn-admin-logout').addEventListener('click', () => {
+        sessionStorage.removeItem('blk_admin_logged_in');
+        document.getElementById('form-admin-login').reset();
+        checkAdminAuth();
+    });
+
+    function toast(msg) {
+        const t = document.getElementById('toast'); t.textContent = msg; t.classList.remove('hidden');
+        setTimeout(() => t.classList.add('hidden'), 3200);
+    }
+
+    function getClassName(id) {
+        const c = db.classes.find(x => x.id === id);
+        return c ? c.name : (id || '-');
+    }
+
+    async function loadAll() {
+        const res = await fetch(`${API_URL}?action=getAll`);
+        db = await res.json();
+        populateClassDropdowns();
+        renderAll();
+    }
+
+    function populateClassDropdowns() {
+        const selects = ['p-class-select', 'qr-class-select', 'r-class-select'];
+        selects.forEach((id, idx) => {
+            const el = document.getElementById(id);
+            const prev = el.value;
+            const prefix = idx === 2 ? '<option value="">Semua Kelas</option>' : '';
+            el.innerHTML = prefix + db.classes.map(c => `<option value="${c.id}">${c.name} (${c.status})</option>`).join('');
+            if (prev && [...el.options].some(o => o.value === prev)) el.value = prev;
+        });
+    }
+
+    function renderAll() {
+        const st = db.settings || {};
+        document.getElementById('sidebar-unit').textContent = st.blkName || 'Provinsi Jawa Timur';
+        document.getElementById('dash-date-label').textContent = `Tanggal Aktif: ${db.today}`;
+
+        const todayLogs = (db.logs || []).filter(l => l.date === db.today);
+        document.getElementById('d-kelas-aktif').textContent = (db.classes || []).filter(c => c.status === 'Aktif').length;
+        document.getElementById('d-hadir').textContent = todayLogs.filter(l => l.status === 'Hadir').length;
+        document.getElementById('d-izin').textContent = todayLogs.filter(l => l.status === 'Sakit' || l.status === 'Ada Keperluan').length;
+        document.getElementById('d-alpa').textContent = todayLogs.filter(l => l.status === 'Tanpa Keterangan').length;
+
+        const bMap = { 'Hadir':'bg-emerald-100 text-emerald-700', 'Sakit':'bg-rose-100 text-rose-700', 'Ada Keperluan':'bg-amber-100 text-amber-700', 'Tanpa Keterangan':'bg-slate-200 text-slate-700' };
+        document.getElementById('d-logs').innerHTML = (db.logs || []).slice(0, 15).map(l => `
+            <tr><td class="px-4 py-3 font-semibold">${l.name}</td><td class="px-4 py-3 text-xs text-slate-600">${getClassName(l.classId)}</td>
+            <td class="px-4 py-3 text-xs">${l.date}</td><td class="px-4 py-3 text-xs">${l.time}</td>
+            <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${bMap[l.status] || bMap['Tanpa Keterangan']}">${l.status}</span></td></tr>`).join('');
+
+        document.getElementById('s-blk').value = st.blkName || '';
+        document.getElementById('s-kasi').value = st.kasiName || '';
+        document.getElementById('s-kasi-nip').value = st.kasiNip || '';
+        document.getElementById('s-geo-enabled').checked = String(st.geoEnabled || '').toLowerCase() === 'true';
+        document.getElementById('s-geo-lat').value = st.geoLat || '';
+        document.getElementById('s-geo-lng').value = st.geoLng || '';
+        document.getElementById('class-body').innerHTML = (db.classes || []).map(c => `
+            <tr>
+                <td class="px-4 py-3 font-mono text-xs">${c.id}</td>
+                <td class="px-4 py-3 font-bold">${c.name}</td>
+                <td class="px-4 py-3 text-xs">${c.pjName}<br><span class="text-slate-400">${c.pjNip}</span></td>
+                <td class="px-4 py-3 text-xs">${c.startDate} s/d ${c.endDate}</td>
+                <td class="px-4 py-3 text-center">
+                    <span class="px-2.5 py-1 rounded-full text-[10px] font-bold ${c.status==='Aktif'?'bg-emerald-100 text-emerald-700':'bg-slate-200 text-slate-600'}">${c.status}</span>
+                </td>
+                <td class="px-4 py-3 text-right space-x-2">
+                    <button onclick="toggleClass('${c.id}','${c.status==='Aktif'?'Non-Aktif':'Aktif'}')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold ${c.status==='Aktif'?'bg-amber-100 text-amber-800':'bg-emerald-100 text-emerald-800'}">
+                        ${c.status==='Aktif'?'Non-Aktifkan':'Aktifkan'}
+                    </button>
+                    <button onclick="openClassQR('${c.id}')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-blue-50 text-blue-700">QR</button>
+                    <button onclick="delClass('${c.id}')" class="text-rose-500 text-xs font-semibold hover:underline">Hapus</button>
+                </td>
+            </tr>`).join('');
+
+        renderParticipants();
+        renderQR();
+        renderReport();
+    }
+
+    function renderParticipants() {
+        const cid = document.getElementById('p-class-select').value;
+        const list = (db.participants || []).filter(p => !cid || p.classId === cid);
+        document.getElementById('p-count').textContent = list.length;
+        document.getElementById('p-body').innerHTML = list.map((p, i) => `
+            <tr>
+                <td class="px-4 py-3 text-xs text-slate-500">${i+1}</td>
+                <td class="px-4 py-3 font-semibold">${p.name}</td>
+                <td class="px-4 py-3 font-mono text-xs text-blue-700 font-semibold">${p.username || '-'}</td>
+                <td class="px-4 py-3 font-mono text-xs">${p.password || '-'}</td>
+                <td class="px-4 py-3 text-right"><button onclick="delP('${p.id}')" class="text-rose-500 text-xs font-semibold hover:underline">Hapus</button></td>
+            </tr>`).join('');
+    }
+    document.getElementById('p-class-select').addEventListener('change', renderParticipants);
+
+    function renderQR() {
+        const cid = document.getElementById('qr-class-select').value;
+        const cls = (db.classes || []).find(c => c.id === cid) || (db.classes || [])[0];
+        if (!cls) return;
+        document.getElementById('qr-blk').textContent = (db.settings && db.settings.blkName) || 'BLK';
+        document.getElementById('qr-kelas').textContent = cls.name;
+    document.getElementById('btn-ambil-lokasi-blk').addEventListener('click', () => {
+        if (!navigator.geolocation) return toast('Browser tidak mendukung GPS/Geolocation.');
+        toast('Mengambil koordinat lokasi BLK...');
+        navigator.geolocation.getCurrentPosition(
+            (pos) => {
+                document.getElementById('s-geo-lat').value = pos.coords.latitude.toFixed(6);
+                document.getElementById('s-geo-lng').value = pos.coords.longitude.toFixed(6);
+                document.getElementById('s-geo-enabled').checked = true;
+                toast('Koordinat lokasi BLK berhasil diambil!');
+            },
+            (err) => toast('Gagal mengambil lokasi: ' + err.message),
+            { enableHighAccuracy: true, timeout: 10000 }
+        );
+    });
+
+    document.getElementById('form-settings').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const settings = {
+            blkName: document.getElementById('s-blk').value,
+            kasiName: document.getElementById('s-kasi').value,
+            kasiNip: document.getElementById('s-kasi-nip').value,
+            geoEnabled: document.getElementById('s-geo-enabled').checked ? 'true' : 'false',
+            geoLat: document.getElementById('s-geo-lat').value.trim(),
+            geoLng: document.getElementById('s-geo-lng').value.trim(),
+            geoRadius: '150',
+            adminPassword: (db.settings && db.settings.adminPassword) || ADMIN_PASSWORD
+        };
+        await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: 'saveSettings', settings }) });
+        toast('Pengaturan BLK & lokasi tersimpan.'); await loadAll();
+    });
+
+    function renderReport() {
+        document.getElementById('r-body').innerHTML = getRecap().map(r => `
+            <tr><td class="px-4 py-3 text-center text-xs">${r.no}</td><td class="px-4 py-3 font-semibold">${r.name}</td>
+            <td class="px-4 py-3 text-center font-bold text-emerald-600">${r.h}</td><td class="px-4 py-3 text-center font-bold text-rose-600">${r.sk}</td>
+            <td class="px-4 py-3 text-center font-bold text-amber-600">${r.k}</td><td class="px-4 py-3 text-center font-bold text-slate-600">${r.a}</td>
+            <td class="px-4 py-3 text-center font-bold text-blue-700">${r.pct}</td></tr>`).join('');
+    }
+    ['r-class-select','f-start','f-end'].forEach(id => document.getElementById(id).addEventListener('change', renderReport));
+
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const t = btn.dataset.page;
+            ['dashboard','kelas','peserta','qrcode','laporan','pengaturan'].forEach(p => document.getElementById(`page-${p}`).classList.toggle('hidden', p !== t));
+            document.querySelectorAll('.nav-btn').forEach(b => {
+                b.className = b.dataset.page === t
+                    ? 'nav-btn shrink-0 lg:w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-blue-600 text-white'
+                    : 'nav-btn shrink-0 lg:w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-medium text-slate-300 hover:bg-white/10';
+            });
+        });
+    });
+
+    document.getElementById('btn-refresh').addEventListener('click', loadAll);
+    document.getElementById('btn-auto-absent').addEventListener('click', async () => {
+        const res = await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: 'markAbsent', date: db.today }) });
+        toast((await res.json()).message); await loadAll();
+    });
+
+    document.getElementById('form-add-class').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const classData = {
+            name: document.getElementById('c-name').value.trim(),
+            pjName: document.getElementById('c-pj-name').value.trim(),
+            pjNip: document.getElementById('c-pj-nip').value.trim(),
+            startDate: document.getElementById('c-start').value,
+            endDate: document.getElementById('c-end').value
+        };
+        const res = await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: 'addClass', classData }) });
+        toast((await res.json()).message); e.target.reset(); await loadAll();
+    });
+
+    async function toggleClass(id, status) {
+        const res = await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: 'toggleClassStatus', id, status }) });
+        toast((await res.json()).message); await loadAll();
+    }
+
+    async function delClass(id) {
+        if (!confirm('Hapus kelas ini?')) return;
+        await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: 'deleteClass', id }) });
+        toast('Kelas dihapus.'); await loadAll();
+    }
+
+    document.getElementById('form-settings').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const settings = {
+            blkName: document.getElementById('s-blk').value,
+            kasiName: document.getElementById('s-kasi').value,
+            kasiNip: document.getElementById('s-kasi-nip').value,
+            adminPassword: (db.settings && db.settings.adminPassword) || ADMIN_PASSWORD
+        };
+        await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: 'saveSettings', settings }) });
+        toast('Pengaturan BLK tersimpan.'); await loadAll();
+    });
+
+    document.getElementById('form-admin-change-pass').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const oldPassword = document.getElementById('acp-old').value;
+        const newPassword = document.getElementById('acp-new').value;
+        const confirmPassword = document.getElementById('acp-confirm').value;
+
+        if (newPassword !== confirmPassword) {
+            return toast('Konfirmasi password baru tidak cocok!');
+        }
+
+        const res = await fetch(API_URL, {
+            method: 'POST',
+            body: JSON.stringify({ action: 'changeAdminPassword', oldPassword, newPassword })
+        });
+        const out = await res.json();
+        toast(out.message);
+        if (out.status === 'ok') {
+            e.target.reset();
+            await loadAll();
+        }
+    });
+
+    document.getElementById('form-add-p').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const name = document.getElementById('in-p-name').value.trim();
+        const classId = document.getElementById('p-class-select').value;
+        const res = await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: 'addParticipant', name, classId, source: 'Manual' }) });
+        toast((await res.json()).message); document.getElementById('in-p-name').value = ''; await loadAll();
+    });
+
+    async function delP(id) {
+        await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: 'deleteParticipant', id }) });
+        toast('Peserta dihapus.'); await loadAll();
+    }
+
+    document.getElementById('btn-template').addEventListener('click', () => {
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['No','Nama Lengkap'],[1,'Budi Hartono'],[2,'Rina Wulandari']]), 'Peserta');
+        XLSX.writeFile(wb, 'Template_Peserta_BLK.xlsx');
+    });
+
+    document.getElementById('btn-export-akun').addEventListener('click', () => {
+        const cid = document.getElementById('p-class-select').value;
+        const list = (db.participants || []).filter(p => !cid || p.classId === cid);
+        const aoa = [['No','ID','Nama Peserta','Username','Password','Kelas']];
+        list.forEach((p, i) => aoa.push([i+1, p.id, p.name, p.username, p.password, getClassName(p.classId)]));
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Akun Login');
+        XLSX.writeFile(wb, `Akun_Login_${cid || 'BLK'}.xlsx`);
+    });
+
+    document.getElementById('excel-input').addEventListener('change', (e) => {
+        const file = e.target.files[0]; if (!file) return;
+        const classId = document.getElementById('p-class-select').value;
+        const reader = new FileReader();
+        reader.onload = async (evt) => {
+            try {
+                const wb = XLSX.read(new Uint8Array(evt.target.result), { type: 'array' });
+                const sheet = wb.Sheets[wb.SheetNames[0]];
+                const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+                if (!rows.length) return toast('File Excel kosong.');
+
+                let headerRowIdx = -1;
+                let nameColIdx = -1;
+
+                for (let r = 0; r < Math.min(rows.length, 30); r++) {
+                    const row = rows[r];
+                    if (!Array.isArray(row)) continue;
+                    for (let c = 0; c < row.length; c++) {
+                        const cell = String(row[c] || '').trim().toLowerCase();
+                        if (cell === 'nama' || cell === 'nama lengkap' || cell === 'nama peserta' || cell === 'name' || cell.includes('nama peserta') || cell.includes('nama lengkap')) {
+                            headerRowIdx = r;
+                            nameColIdx = c;
+                            break;
+                        }
+                    }
+                    if (headerRowIdx !== -1) break;
+                }
+
+                if (nameColIdx === -1) {
+                    for (let r = 0; r < Math.min(rows.length, 30); r++) {
+                        const row = rows[r];
+                        for (let c = 0; c < row.length; c++) {
+                            const cell = String(row[c] || '').trim().toLowerCase();
+                            if (cell.includes('nama') && !cell.includes('nik')) {
+                                headerRowIdx = r;
+                                nameColIdx = c;
+                                break;
+                            }
+                        }
+                        if (headerRowIdx !== -1) break;
+                    }
+                }
+
+                if (nameColIdx === -1) return toast('Kolom "NAMA" tidak ditemukan di dalam file Excel.');
+
+                const headerLabel = String(rows[headerRowIdx][nameColIdx]).trim();
+                const names = [];
+                for (let r = headerRowIdx + 1; r < rows.length; r++) {
+                    const val = String((rows[r] && rows[r][nameColIdx]) || '').trim();
+                    if (!val || /^\d+$/.test(val) || val.toLowerCase() === headerLabel.toLowerCase()) continue;
+                    names.push(val);
+                }
+
+                if (!names.length) return toast('Tidak ada data nama valid di bawah kolom ' + headerLabel);
+
+                const res = await fetch(API_URL, {
+                    method: 'POST',
+                    body: JSON.stringify({ action: 'importParticipants', names, classId, source: `Excel (${headerLabel})` })
+                });
+                const out = await res.json();
+                toast(out.message || `${names.length} peserta berhasil diimport!`);
+                await loadAll();
+            } catch (err) {
+                toast('Gagal memproses file Excel: ' + err.message);
+            }
+        };
+        reader.readAsArrayBuffer(file);
+        e.target.value = '';
+    });
+
+    document.getElementById('btn-excel').addEventListener('click', () => {
+        const cid = document.getElementById('r-class-select').value;
+        const cls = (db.classes || []).find(c => c.id === cid) || {};
+        const st = db.settings || {};
+        const blkName = (st.blkName || 'UPT BALAI LATIHAN KERJA WONOJATI MALANG').toUpperCase();
+        const aoa = [
+            ['PEMERINTAH PROVINSI JAWA TIMUR'],
+            ['DINAS TENAGA KERJA DAN TRANSMIGRASI'],
+            [blkName],
+            ['Jalan Raya Mondoroko No.1 Singosari'],
+            ['MALANG - 65153'],
+            [],
+            ['DAFTAR HADIR PESERTA PELATIHAN'],
+            ['Kelas / Kejuruan', cls.name || '-'],
+            ['Periode Pelatihan', `${cls.startDate || '-'} s/d ${cls.endDate || '-'}`],
+            [],
+            ['No','Nama Peserta','Hadir','Sakit','Ada Keperluan','Tanpa Keterangan','%']
+        ];
+        getRecap().forEach(r => aoa.push([r.no, r.name, r.h, r.sk, r.k, r.a, r.pct]));
+        aoa.push([], ['Mengetahui,', '', '', '', 'Penanggung Jawab Kelas,'], ['Kepala Seksi Pelatihan dan Sertifikasi'], [], [], [st.kasiName, '', '', '', cls.pjName], [`NIP. ${st.kasiNip}`, '', '', '', `NIP. ${cls.pjNip}`]);
+        const wb = XLSX.utils.book_new();
+        const ws = XLSX.utils.aoa_to_sheet(aoa);
+        ws['!merges'] = [
+            { s: { r: 0, c: 0 }, e: { r: 0, c: 6 } },
+            { s: { r: 1, c: 0 }, e: { r: 1, c: 6 } },
+            { s: { r: 2, c: 0 }, e: { r: 2, c: 6 } },
+            { s: { r: 3, c: 0 }, e: { r: 3, c: 6 } },
+            { s: { r: 4, c: 0 }, e: { r: 4, c: 6 } },
+            { s: { r: 6, c: 0 }, e: { r: 6, c: 6 } }
+        ];
+        ws['!cols'] = [{ wch: 6 }, { wch: 30 }, { wch: 10 }, { wch: 10 }, { wch: 15 }, { wch: 18 }, { wch: 10 }];
+        XLSX.utils.book_append_sheet(wb, ws, 'Laporan');
+        XLSX.writeFile(wb, `Laporan_Presensi_${cid || 'BLK'}.xlsx`);
+    });
+
+    document.getElementById('btn-pdf').addEventListener('click', async () => {
+        const cid = document.getElementById('r-class-select').value;
+        const cls = (db.classes || []).find(c => c.id === cid) || {};
+        const st = db.settings || {};
+        const blkName = (st.blkName || 'UPT BALAI LATIHAN KERJA WONOJATI MALANG').toUpperCase();
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF('p', 'mm', 'a4');
+
+        // Logo Provinsi Jawa Timur di sisi kiri kop surat
+        const logoDataUrl = await loadImageAsDataUrl([
+            'logo%20jatim.jpg',
+            'https://upload.wikimedia.org/wikipedia/commons/thumb/c/c8/Coat_of_arms_of_East_Java.svg/240px-Coat_of_arms_of_East_Java.svg.png'
+        ]);
+        if (logoDataUrl) {
+            try { doc.addImage(logoDataUrl, 'PNG', 16, 12, 20, 25); } catch (e) {}
+        }
+
+        // Teks Kop Surat (rata tengah area kanan logo)
+        doc.setFont('helvetica', 'normal').setFontSize(10.5).text('PEMERINTAH PROVINSI JAWA TIMUR', 115, 16, { align: 'center' });
+        doc.setFontSize(11).text('DINAS TENAGA KERJA DAN TRANSMIGRASI', 115, 21.5, { align: 'center' });
+        doc.setFont('helvetica', 'bold').setFontSize(12.5).text(blkName, 115, 27.5, { align: 'center' });
+        doc.setFont('helvetica', 'normal').setFontSize(10).text('Jalan Raya Mondoroko No.1 Singosari', 115, 33, { align: 'center' });
+        doc.setFont('helvetica', 'bold').setFontSize(10.5).text('MALANG - 65153', 115, 38.5, { align: 'center' });
+
+        // Garis pemisah tebal khas kop surat
+        doc.setLineWidth(1.1).line(14, 42, 196, 42);
+
+        // Judul Laporan bergaris bawah
+        doc.setFont('helvetica', 'bold').setFontSize(12);
+        const title = 'DAFTAR HADIR PESERTA PELATIHAN';
+        doc.text(title, 105, 52, { align: 'center' });
+        const titleW = doc.getTextWidth(title);
+        doc.setLineWidth(0.5).line(105 - titleW / 2, 53.5, 105 + titleW / 2, 53.5);
+
+        doc.setFont('helvetica', 'normal').setFontSize(9.5);
+        doc.text(`Kelas / Kejuruan : ${cls.name || '-'}`, 14, 61);
+        doc.text(`Periode Pelatihan : ${cls.startDate || '-'} s/d ${cls.endDate || '-'}`, 14, 66.5);
+
+        doc.autoTable({ startY: 72, head: [['No','Nama Peserta','Hadir','Sakit','Ada Keperluan','Tanpa Ket.','%']], body: getRecap().map(r => [r.no, r.name, r.h, r.sk, r.k, r.a, r.pct]), theme: 'grid', headStyles: { fillColor: [15,42,74] } });
+        const y = doc.lastAutoTable.finalY + 18;
+        doc.text('Mengetahui,', 25, y); doc.text('Kepala Seksi Pelatihan dan Sertifikasi', 25, y+5);
+        doc.setFont('helvetica','bold').text(st.kasiName||'', 25, y+26); doc.setFont('helvetica','normal').text(`NIP. ${st.kasiNip||''}`, 25, y+31);
+        doc.text('Penanggung Jawab Kelas,', 130, y+5);
+        doc.setFont('helvetica','bold').text(cls.pjName||'', 130, y+26); doc.setFont('helvetica','normal').text(`NIP. ${cls.pjNip||''}`, 130, y+31);
+        doc.save(`Laporan_Presensi_${cid || 'BLK'}.pdf`);
+    });
+
+    checkAdminAuth();
+</script>
+</body>
+</html>

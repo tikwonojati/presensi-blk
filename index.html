@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Presensi Peserta - BLK</title>
+    <link rel="icon" href="https://upload.wikimedia.org/wikipedia/commons/thumb/c/c8/Coat_of_arms_of_East_Java.svg/240px-Coat_of_arms_of_East_Java.svg.png">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = { theme: { extend: { fontFamily: { sans: ['Inter', 'sans-serif'] }, colors: { blk: { navy: '#0F2A4A', light: '#1B4374' } } } } };
+    </script>
+    <style>
+        @keyframes scanLaser { 0%{top:8%;opacity:.4} 50%{top:88%;opacity:1} 100%{top:8%;opacity:.4} }
+        .animate-scan-laser { animation: scanLaser 2.2s ease-in-out infinite; }
+        #qr-reader video { border-radius: 1rem; object-fit: cover; width: 100% !important; height: 100% !important; }
+        #qr-reader { border: none !important; }
+    </style>
+</head>
+<body class="bg-slate-200 text-slate-800 antialiased min-h-screen flex justify-center sm:py-6">
+
+<div class="w-full max-w-md bg-slate-50 min-h-screen sm:min-h-[820px] sm:rounded-[2.25rem] shadow-2xl border border-slate-300/70 flex flex-col relative overflow-hidden">
+
+    <!-- LOGIN SCREEN -->
+    <div id="login-screen" class="flex-1 flex flex-col justify-center p-6 bg-gradient-to-b from-blk-navy to-blk-light text-white">
+        <div class="text-center mb-8">
+            <div class="w-20 h-20 rounded-2xl bg-white p-2 flex items-center justify-center mx-auto mb-4 shadow-lg border border-white/30">
+                <img src="logo%20jatim.jpg" onerror="this.onerror=null;this.src='https://upload.wikimedia.org/wikipedia/commons/thumb/c/c8/Coat_of_arms_of_East_Java.svg/240px-Coat_of_arms_of_East_Java.svg.png';" alt="Logo Jawa Timur" class="w-full h-full object-contain">
+            </div>
+            <h1 class="text-2xl font-extrabold">Presensi BLK</h1>
+            <p class="text-xs text-slate-300 mt-1">Provinsi Jawa Timur • Masuk menggunakan akun peserta</p>
+        </div>
+        <form id="form-login" class="bg-white text-slate-800 rounded-3xl p-6 shadow-2xl space-y-4">
+            <div><label class="block text-xs font-semibold mb-1.5">Username</label><input type="text" id="login-username" required autocapitalize="none" autocorrect="off" autocomplete="username" placeholder="Masukkan username" class="w-full px-4 py-3 rounded-xl border text-sm bg-slate-50"></div>
+            <div><label class="block text-xs font-semibold mb-1.5">Password</label><input type="password" id="login-password" required autocapitalize="none" autocorrect="off" autocomplete="current-password" placeholder="Masukkan password" class="w-full px-4 py-3 rounded-xl border text-sm bg-slate-50"></div>
+            <div id="login-error" class="hidden rounded-xl bg-rose-50 border border-rose-200 text-rose-700 px-3.5 py-2.5 text-xs font-medium"></div>
+            <button type="submit" id="btn-login-submit" class="w-full py-3.5 rounded-xl bg-blk-navy text-white font-bold text-sm shadow-md">Masuk Aplikasi</button>
+        </form>
+    </div>
+
+    <!-- APP SCREEN -->
+    <div id="app-screen" class="hidden flex-1 flex flex-col overflow-hidden">
+        <header class="bg-blk-navy text-white px-5 pt-5 pb-4 rounded-b-3xl shadow-md shrink-0">
+            <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-10 h-10 rounded-xl bg-white p-1 border border-white/20 flex items-center justify-center shrink-0">
+                        <img src="logo%20jatim.jpg" onerror="this.onerror=null;this.src='https://upload.wikimedia.org/wikipedia/commons/thumb/c/c8/Coat_of_arms_of_East_Java.svg/240px-Coat_of_arms_of_East_Java.svg.png';" alt="Logo Jawa Timur" class="w-full h-full object-contain">
+                    </div>
+                    <div class="min-w-0">
+                        <h1 id="app-title-blk" class="text-base font-bold truncate">Presensi BLK</h1>
+                        <p id="blk-name" class="text-[11px] text-slate-300 truncate">-</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <button id="btn-refresh-data" title="Refresh" class="p-2 rounded-xl bg-white/10 hover:bg-white/20"><i data-lucide="refresh-cw" class="w-4 h-4"></i></button>
+                    <button id="btn-logout" title="Logout" class="p-2 rounded-xl bg-rose-500/20 text-rose-200"><i data-lucide="log-out" class="w-4 h-4"></i></button>
+                </div>
+            </div>
+            <div class="mt-3 pt-3 border-t border-white/10 space-y-1.5">
+                <div class="flex items-center justify-between text-[10px] uppercase tracking-wider font-semibold text-slate-300">
+                    <span>PESERTA AKTIF:</span>
+                    <span id="live-datetime" class="normal-case tracking-normal font-medium text-slate-200">Memuat waktu...</span>
+                </div>
+                <div class="bg-white/10 border border-white/15 rounded-xl px-3 py-2 flex items-center justify-between gap-2">
+                    <span id="active-user-name" class="text-xs font-bold text-white truncate">-</span>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <span id="active-class-label" class="text-[10px] text-emerald-300 font-medium truncate">-</span>
+                        <span id="class-status-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-200">Aktif</span>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <main class="flex-1 overflow-y-auto px-4 pt-4 pb-24 space-y-4">
+            <div id="inactive-banner" class="hidden bg-rose-50 border border-rose-200 text-rose-700 rounded-2xl p-3.5 text-xs font-medium">
+                Kelas Anda saat ini berstatus <strong>Non-Aktif</strong>. Presensi ditutup sementara oleh Admin.
+            </div>
+
+            <!-- TAB SCAN -->
+            <section id="tab-scan" class="space-y-4">
+                <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-200 flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-3 min-w-0">
+                        <div id="today-icon-wrap" class="w-11 h-11 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0 border border-amber-100">
+                            <i data-lucide="clock" class="w-5 h-5"></i>
+                        </div>
+                        <div class="min-w-0">
+                            <p class="text-[10px] uppercase tracking-wider font-semibold text-slate-400">STATUS HARI INI</p>
+                            <p id="today-status-text" class="text-sm font-bold text-slate-800 truncate">Belum Presensi</p>
+                            <p id="today-class-sub" class="text-[11px] text-slate-500 truncate">-</p>
+                        </div>
+                    </div>
+                    <span id="today-status-pill" class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 shrink-0">Menunggu</span>
+                </div>
+
+                <div class="bg-white rounded-3xl p-4 shadow-sm border border-slate-200 space-y-4">
+                    <div class="flex items-center justify-between">
+                        <h2 class="text-sm font-bold text-slate-800 flex items-center gap-2">
+                            <i data-lucide="scan-line" class="w-4 h-4 text-blk-navy"></i>
+                            <span>Pindai QR Code Kelas</span>
+                        </h2>
+                        <span class="text-[10px] font-semibold px-2.5 py-1 rounded-md bg-slate-100 text-slate-600 border border-slate-200">QR / Barcode</span>
+                    </div>
+
+                    <div class="relative w-full aspect-square max-w-[270px] mx-auto rounded-2xl overflow-hidden bg-slate-900 flex items-center justify-center border-2 border-slate-800">
+                        <div id="qr-reader" class="w-full h-full hidden"></div>
+                        <div id="cam-placeholder" class="absolute inset-0 flex flex-col items-center justify-center p-6 text-center">
+                            <i data-lucide="qr-code" class="w-20 h-20 text-white/15 mb-3"></i>
+                            <p class="text-[11px] text-slate-400">Klik "Aktifkan Kamera" untuk scan QR asli</p>
+                        </div>
+                        <div id="scan-overlay" class="pointer-events-none absolute inset-6">
+                            <span class="absolute top-0 left-0 w-7 h-7 border-t-4 border-l-4 border-emerald-400 rounded-tl-lg"></span>
+                            <span class="absolute top-0 right-0 w-7 h-7 border-t-4 border-r-4 border-emerald-400 rounded-tr-lg"></span>
+                            <span class="absolute bottom-0 left-0 w-7 h-7 border-b-4 border-l-4 border-emerald-400 rounded-bl-lg"></span>
+                            <span class="absolute bottom-0 right-0 w-7 h-7 border-b-4 border-r-4 border-emerald-400 rounded-br-lg"></span>
+                            <div class="animate-scan-laser absolute left-1 right-1 h-0.5 bg-emerald-400"></div>
+                        </div>
+                    </div>
+
+                    <p class="text-xs text-center text-slate-500 px-2 leading-relaxed">
+                        Arahkan kamera HP ke <strong class="text-slate-700">QR Code</strong> yang tercetak di ruang kelas untuk mencatat kehadiran otomatis.
+                    </p>
+
+                    <button id="btn-camera" type="button" class="w-full py-3.5 rounded-xl bg-blk-navy text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-md">
+                        <i data-lucide="camera" class="w-4 h-4"></i><span id="btn-camera-text">Aktifkan Kamera Scan QR</span>
+                    </button>
+                </div>
+            </section>
+
+            <!-- TAB IZIN -->
+            <section id="tab-izin" class="hidden">
+                <form id="form-izin" class="bg-white rounded-3xl p-5 shadow-sm border space-y-4">
+                    <h2 class="text-base font-bold">Pengajuan Izin</h2>
+                    <div class="grid gap-2">
+                        <label class="flex items-center gap-3 p-3 rounded-2xl border-2 border-rose-500 bg-rose-50/70 cursor-pointer"><input type="radio" name="jenis_izin" value="Sakit" class="sr-only" checked><span class="text-sm font-bold">Sakit</span></label>
+                        <label class="flex items-center gap-3 p-3 rounded-2xl border-2 border-slate-200 cursor-pointer"><input type="radio" name="jenis_izin" value="Ada Keperluan" class="sr-only"><span class="text-sm font-bold">Ada Keperluan</span></label>
+                        <label class="flex items-center gap-3 p-3 rounded-2xl border-2 border-slate-200 cursor-pointer"><input type="radio" name="jenis_izin" value="Tanpa Keterangan" class="sr-only"><span class="text-sm font-bold">Tanpa Keterangan</span></label>
+                    </div>
+                    <input type="date" id="izin-tanggal" required class="w-full px-3.5 py-2.5 rounded-xl border text-sm bg-slate-50">
+                    <textarea id="izin-catatan" rows="2" placeholder="Alasan singkat..." class="w-full px-3.5 py-2.5 rounded-xl border text-sm bg-slate-50 resize-none"></textarea>
+                    <button type="submit" id="btn-submit-izin" class="w-full py-3.5 rounded-xl bg-blk-navy text-white font-semibold text-sm">Kirim Pengajuan Izin</button>
+                </form>
+            </section>
+
+            <!-- TAB RIWAYAT -->
+            <section id="tab-riwayat" class="hidden space-y-3">
+                <div id="history-list" class="space-y-2.5"></div>
+            </section>
+        </main>
+
+        <nav class="absolute bottom-0 left-0 right-0 bg-white border-t px-2 py-2 flex justify-around z-20 sm:rounded-b-[2.25rem]">
+            <button data-tab="scan" class="nav-tab flex flex-col items-center gap-1 px-2.5 py-1.5 rounded-xl text-blk-navy bg-blue-50/70"><i data-lucide="scan-line" class="w-5 h-5"></i><span class="text-[10px] font-bold">Scan</span></button>
+            <button data-tab="izin" class="nav-tab flex flex-col items-center gap-1 px-2.5 py-1.5 rounded-xl text-slate-400"><i data-lucide="file-text" class="w-5 h-5"></i><span class="text-[10px] font-semibold">Pengajuan Izin</span></button>
+            <button data-tab="riwayat" class="nav-tab flex flex-col items-center gap-1 px-2.5 py-1.5 rounded-xl text-slate-400"><i data-lucide="history" class="w-5 h-5"></i><span class="text-[10px] font-semibold">Riwayat</span></button>
+            <button id="btn-open-pass-modal" type="button" class="flex flex-col items-center gap-1 px-2.5 py-1.5 rounded-xl text-slate-400 hover:text-blk-navy"><i data-lucide="key-round" class="w-5 h-5"></i><span class="text-[10px] font-semibold">Ganti Password</span></button>
+        </nav>
+    </div>
+</div>
+
+<!-- MODAL GANTI PASSWORD -->
+<div id="modal-password" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-xs rounded-3xl p-5 shadow-2xl space-y-4">
+        <div class="flex items-center justify-between">
+            <h3 class="text-base font-bold text-slate-800">Ganti Password</h3>
+            <button id="btn-close-pass-modal" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+                <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+        </div>
+        <form id="form-change-password" class="space-y-3">
+            <div><label class="block text-xs font-semibold text-slate-700 mb-1">Password Lama</label><input type="password" id="cp-old" required class="w-full px-3.5 py-2.5 rounded-xl border text-sm bg-slate-50"></div>
+            <div><label class="block text-xs font-semibold text-slate-700 mb-1">Password Baru</label><input type="password" id="cp-new" required minlength="4" class="w-full px-3.5 py-2.5 rounded-xl border text-sm bg-slate-50"></div>
+            <div><label class="block text-xs font-semibold text-slate-700 mb-1">Konfirmasi Password Baru</label><input type="password" id="cp-confirm" required minlength="4" class="w-full px-3.5 py-2.5 rounded-xl border text-sm bg-slate-50"></div>
+            <button type="submit" class="w-full py-3 rounded-xl bg-blk-navy text-white font-semibold text-sm">Simpan Password</button>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL NOTIFIKASI -->
+<div id="modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-xs rounded-3xl p-6 text-center shadow-2xl">
+        <div class="w-14 h-14 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto mb-3"><i data-lucide="check-circle-2" class="w-8 h-8"></i></div>
+        <h3 id="modal-title" class="text-lg font-bold">Berhasil</h3>
+        <p id="modal-desc" class="text-xs text-slate-500 mt-1">-</p>
+        <button id="modal-close" type="button" class="mt-5 w-full py-3 rounded-xl bg-blk-navy text-white font-semibold text-sm">Tutup</button>
+    </div>
+</div>
+
+<script>
+    const API_URL = 'https://script.google.com/macros/s/AKfycbxMzo5iWFK-Lzh6TSRI2yJQ_XWGQGDGHTw7bd2swoLKbjGR0T5Ntzu8U9Oob-cSltultA/exec';
+    let currentUser = JSON.parse(localStorage.getItem('blk_session_user') || 'null');
+    let currentClass = JSON.parse(localStorage.getItem('blk_session_class') || 'null');
+    let blkSettings = JSON.parse(localStorage.getItem('blk_session_settings') || '{}');
+    let appLogs = [];
+    let todayIso = new Date().toISOString().split('T')[0];
+    let qrScanner = null, isCamOn = false;
+
+    lucide.createIcons();
+    document.getElementById('izin-tanggal').value = todayIso;
+
+    function showModal(title, desc) {
+        document.getElementById('modal-title').textContent = title;
+        document.getElementById('modal-desc').textContent = desc;
+        document.getElementById('modal').classList.remove('hidden');
+    }
+    document.getElementById('modal-close').addEventListener('click', () => document.getElementById('modal').classList.add('hidden'));
+
+    // Modal Ganti Password
+    document.getElementById('btn-open-pass-modal').addEventListener('click', () => document.getElementById('modal-password').classList.remove('hidden'));
+    document.getElementById('btn-close-pass-modal').addEventListener('click', () => document.getElementById('modal-password').classList.add('hidden'));
+
+    document.querySelectorAll('input[name="jenis_izin"]').forEach(r => {
+        r.addEventListener('change', () => {
+            document.querySelectorAll('input[name="jenis_izin"]').forEach(x => {
+                const lbl = x.closest('label');
+                lbl.classList.remove('border-rose-500', 'bg-rose-50/70', 'border-amber-500', 'bg-amber-50/70', 'border-slate-600', 'bg-slate-100', 'border-slate-200');
+                if (!x.checked) return lbl.classList.add('border-slate-200');
+                if (x.value === 'Sakit') lbl.classList.add('border-rose-500', 'bg-rose-50/70');
+                else if (x.value === 'Ada Keperluan') lbl.classList.add('border-amber-500', 'bg-amber-50/70');
+                else lbl.classList.add('border-slate-600', 'bg-slate-100');
+            });
+        });
+    });
+
+    function updateLiveClock() {
+        const now = new Date();
+        const d = now.toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short' });
+        const t = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }).replace(/\./g, ':');
+        const el = document.getElementById('live-datetime');
+        if (el) el.textContent = `${d} • ${t} WIB`;
+    }
+    updateLiveClock();
+    setInterval(updateLiveClock, 15000);
+
+    function setBlkHeader(blkName) {
+        const cleanBlk = (blkName || 'UPT Balai Latihan Kerja').trim();
+        document.getElementById('app-title-blk').textContent = `Presensi BLK ${cleanBlk}`;
+        document.getElementById('blk-name').textContent = cleanBlk;
+    }
+
+    function renderHistory() {
+        const container = document.getElementById('history-list');
+        if (!container) return;
+        if (!appLogs || appLogs.length === 0) {
+            container.innerHTML = `<div class="bg-white rounded-2xl p-6 text-center text-xs text-slate-400 border">Belum ada riwayat presensi.</div>`;
+            return;
+        }
+        const bMap = {
+            'Hadir': 'bg-emerald-100 text-emerald-700',
+            'Sakit': 'bg-rose-100 text-rose-700',
+            'Ada Keperluan': 'bg-amber-100 text-amber-700',
+            'Tanpa Keterangan': 'bg-slate-200 text-slate-700'
+        };
+        container.innerHTML = appLogs.map(item => `
+            <article class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-200 flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                    <p class="text-xs font-bold text-slate-800">${item.date} • ${item.time}</p>
+                    <p class="text-[11px] text-slate-500 truncate mt-0.5">${item.note || '-'}</p>
+                </div>
+                <span class="px-2.5 py-1 rounded-full text-[10px] font-bold shrink-0 ${bMap[item.status] || bMap['Tanpa Keterangan']}">${item.status}</span>
+            </article>
+        `).join('');
+    }
+
+    function applyUserUI() {
+        document.getElementById('login-screen').classList.add('hidden');
+        document.getElementById('app-screen').classList.remove('hidden');
+        setBlkHeader(blkSettings.blkName);
+        document.getElementById('active-user-name').textContent = currentUser.name;
+        const classTitle = currentClass ? currentClass.name : '-';
+        document.getElementById('active-class-label').textContent = classTitle;
+        document.getElementById('today-class-sub').textContent = classTitle;
+
+        const isAktif = !currentClass || currentClass.status === 'Aktif';
+        const statusBadge = document.getElementById('class-status-badge');
+        if (statusBadge) {
+            statusBadge.textContent = isAktif ? 'Aktif' : 'Non-Aktif';
+            statusBadge.className = isAktif
+                ? 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-200'
+                : 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/30 text-rose-100';
+        }
+
+        const todayLog = (appLogs || []).find(l => l.date === todayIso);
+        const iconWrap = document.getElementById('today-icon-wrap');
+        const statusText = document.getElementById('today-status-text');
+        const statusPill = document.getElementById('today-status-pill');
+
+        if (todayLog && todayLog.status === 'Hadir') {
+            iconWrap.className = 'w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 border border-emerald-100';
+            iconWrap.innerHTML = '<i data-lucide="check-circle-2" class="w-5 h-5"></i>';
+            statusText.textContent = `Sudah Presensi (${todayLog.time})`;
+            statusPill.textContent = 'Hadir';
+            statusPill.className = 'px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 shrink-0';
+        } else if (todayLog) {
+            iconWrap.className = 'w-11 h-11 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0 border border-amber-100';
+            iconWrap.innerHTML = '<i data-lucide="file-check" class="w-5 h-5"></i>';
+            statusText.textContent = todayLog.status;
+            statusPill.textContent = 'Tercatat';
+            statusPill.className = 'px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 shrink-0';
+        } else {
+            iconWrap.className = 'w-11 h-11 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0 border border-amber-100';
+            iconWrap.innerHTML = '<i data-lucide="clock" class="w-5 h-5"></i>';
+            statusText.textContent = 'Belum Presensi';
+            statusPill.textContent = 'Menunggu';
+            statusPill.className = 'px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 shrink-0';
+        }
+        lucide.createIcons();
+
+        document.getElementById('inactive-banner').classList.toggle('hidden', isAktif);
+        document.getElementById('btn-camera').disabled = !isAktif;
+        document.getElementById('btn-submit-izin').disabled = !isAktif;
+    }
+
+    async function postJsonSafe(payload) {
+        const res = await fetch(API_URL, {
+            method: 'POST',
+            redirect: 'follow',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify(payload)
+        });
+        const text = await res.text();
+        try {
+            return JSON.parse(text);
+        } catch (e) {
+            throw new Error('Respons server bukan JSON. Pastikan Deploy Apps Script memilih "Who has access: Anyone".');
+        }
+    }
+
+    document.getElementById('form-login').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const err = document.getElementById('login-error');
+        const btn = document.getElementById('btn-login-submit');
+        err.classList.add('hidden');
+        btn.disabled = true;
+        try {
+            const data = await postJsonSafe({
+                action: 'login',
+                username: document.getElementById('login-username').value.trim(),
+                password: document.getElementById('login-password').value.trim()
+            });
+            if (data.status === 'ok') {
+                currentUser = data.user; currentClass = data.userClass; appLogs = data.logs || []; todayIso = data.today || todayIso;
+                blkSettings = data.settings || {};
+                localStorage.setItem('blk_session_user', JSON.stringify(currentUser));
+                localStorage.setItem('blk_session_class', JSON.stringify(currentClass));
+                localStorage.setItem('blk_session_settings', JSON.stringify(blkSettings));
+                document.getElementById('izin-tanggal').value = todayIso;
+                applyUserUI();
+                renderHistory();
+            } else {
+                err.textContent = data.message || 'Login gagal.';
+                err.classList.remove('hidden');
+            }
+        } catch (ex) {
+            err.textContent = ex.message;
+            err.classList.remove('hidden');
+        } finally {
+            btn.disabled = false;
+        }
+    });
+
+    document.getElementById('btn-logout').addEventListener('click', () => {
+        localStorage.removeItem('blk_session_user');
+        localStorage.removeItem('blk_session_class');
+        currentUser = null; currentClass = null;
+        document.getElementById('app-screen').classList.add('hidden');
+        document.getElementById('login-screen').classList.remove('hidden');
+    });
+
+    document.getElementById('form-change-password').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const oldPassword = document.getElementById('cp-old').value.trim();
+        const newPassword = document.getElementById('cp-new').value.trim();
+        const confirmPassword = document.getElementById('cp-confirm').value.trim();
+        if (newPassword !== confirmPassword) return showModal('Gagal', 'Konfirmasi password baru tidak cocok.');
+        try {
+            const out = await postJsonSafe({
+                action: 'changeParticipantPassword',
+                username: currentUser.username,
+                oldPassword,
+                newPassword
+            });
+            document.getElementById('modal-password').classList.add('hidden');
+            showModal(out.status === 'ok' ? 'Berhasil!' : 'Gagal', out.message || 'Password diperbarui.');
+            if (out.status === 'ok') e.target.reset();
+        } catch (err) {
+            showModal('Error', err.message);
+        }
+    });
+
+    async function refreshData() {
+        if (!currentUser) return;
+        const res = await fetch(`${API_URL}?action=getAll`, { redirect: 'follow' });
+        const text = await res.text();
+        const data = JSON.parse(text);
+        if (data.status === 'ok') {
+            currentClass = (data.classes || []).find(c => c.id === currentUser.classId) || currentClass;
+            blkSettings = data.settings || blkSettings;
+            localStorage.setItem('blk_session_class', JSON.stringify(currentClass));
+            localStorage.setItem('blk_session_settings', JSON.stringify(blkSettings));
+            appLogs = (data.logs || []).filter(l => l.name === currentUser.name);
+            todayIso = data.today || todayIso;
+            applyUserUI();
+            renderHistory();
+        }
+    }
+    document.getElementById('btn-refresh-data').addEventListener('click', refreshData);
+
+    function haversineMeters(lat1, lon1, lat2, lon2) {
+        const R = 6371000;
+        const toRad = (v) => (v * Math.PI) / 180;
+        const dLat = toRad(lat2 - lat1), dLon = toRad(lon2 - lon1);
+        const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+        return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function getUserLocation() {
+        return new Promise((resolve, reject) => {
+            if (!navigator.geolocation) return reject(new Error('Browser tidak mendukung GPS/Lokasi.'));
+            navigator.geolocation.getCurrentPosition(
+                (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+                (err) => reject(new Error('Gagal mendapatkan lokasi GPS: ' + err.message)),
+                { enableHighAccuracy: true, timeout: 10000 }
+            );
+        });
+    }
+
+    async function sendAttendance(status, note, date = todayIso, qrToken = '') {
+        if (currentClass && currentClass.status !== 'Aktif') return showModal('Kelas Non-Aktif', 'Presensi sedang ditutup oleh Admin.');
+        let coords = { lat: '', lng: '', distanceMeters: '' };
+        const geoEnabled = String(blkSettings.geoEnabled || '').toLowerCase() === 'true';
+        const targetLat = parseFloat(blkSettings.geoLat), targetLng = parseFloat(blkSettings.geoLng);
+        const maxRadius = parseFloat(blkSettings.geoRadius || '150') || 150;
+
+        if (status === 'Hadir' && geoEnabled && !isNaN(targetLat) && !isNaN(targetLng)) {
+            try {
+                const pos = await getUserLocation();
+                const dist = haversineMeters(targetLat, targetLng, pos.lat, pos.lng);
+                if (dist > maxRadius) return showModal('Di Luar Radius', `Jarak Anda ${Math.round(dist)} meter dari lokasi BLK. Maksimal presensi adalah ${maxRadius} meter.`);
+                coords = { lat: pos.lat, lng: pos.lng, distanceMeters: Math.round(dist) };
+            } catch (err) {
+                return showModal('Lokasi Diperlukan', err.message);
+            }
+        }
+
+        const nowTime = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }).replace(/\./g, ':') + ' WIB';
+        const out = await postJsonSafe({
+            action: 'recordAttendance',
+            name: currentUser.name,
+            classId: currentUser.classId,
+            qrToken, date, time: nowTime, status, note,
+            lat: coords.lat, lng: coords.lng, distanceMeters: coords.distanceMeters
+        });
+        showModal(out.status === 'ok' ? 'Berhasil!' : 'Ditolak', out.message);
+        if (out.status === 'ok') await refreshData();
+    }
+
+    async function stopCam() {
+        if (qrScanner && isCamOn) { try { await qrScanner.stop(); } catch (e) {} isCamOn = false; }
+        document.getElementById('qr-reader').classList.add('hidden');
+        document.getElementById('cam-placeholder').classList.remove('hidden');
+        document.getElementById('scan-overlay').classList.remove('hidden');
+        document.getElementById('btn-camera-text').textContent = 'Aktifkan Kamera Scan QR';
+    }
+
+    document.getElementById('btn-camera').addEventListener('click', async () => {
+        if (isCamOn) return stopCam();
+        document.getElementById('qr-reader').classList.remove('hidden');
+        document.getElementById('cam-placeholder').classList.add('hidden');
+        document.getElementById('scan-overlay').classList.add('hidden');
+        document.getElementById('btn-camera-text').textContent = 'Matikan Kamera';
+        qrScanner = new Html5Qrcode('qr-reader'); isCamOn = true;
+        await qrScanner.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 200, height: 200 } }, async (decoded) => {
+            await stopCam();
+            await sendAttendance('Hadir', 'Scan QR Kelas', todayIso, decoded.trim());
+        }, () => {});
+    });
+
+    document.getElementById('form-izin').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        await sendAttendance(
+            document.querySelector('input[name="jenis_izin"]:checked').value,
+            document.getElementById('izin-catatan').value.trim() || 'Pengajuan dari HP',
+            document.getElementById('izin-tanggal').value
+        );
+        document.getElementById('izin-catatan').value = '';
+    });
+
+    document.querySelectorAll('.nav-tab').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const t = btn.dataset.tab;
+            ['scan','izin','riwayat'].forEach(id => document.getElementById(`tab-${id}`).classList.toggle('hidden', id !== t));
+            document.querySelectorAll('.nav-tab').forEach(b => b.className = b.dataset.tab === t ? 'nav-tab flex flex-col items-center gap-1 px-2.5 py-1.5 rounded-xl text-blk-navy bg-blue-50/70' : 'nav-tab flex flex-col items-center gap-1 px-2.5 py-1.5 rounded-xl text-slate-400');
+            if (t === 'riwayat') renderHistory();
+        });
+    });
+
+    if (currentUser) { applyUserUI(); refreshData(); }
+</script>
+</body>
+</html>
